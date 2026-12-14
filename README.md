@@ -1,6 +1,6 @@
 # Figure Panel Builder
 
-[**Fiji guide**](docs/FIJI.md) - Make a figure with comparable panels. [Read results](docs/FIJI.md#read-and-save-results) | [Automation](docs/FIJI.md#automation)
+[**Fiji guide**](docs/FIJI.md) - Make a figure with comparable panels. [Read results](docs/FIJI.md#read-and-save-results) | [Automation](docs/FIJI.md#automation) | [Numerical results and CSV](docs/Analysis.md)
 
 ## Save and reopen a figure
 

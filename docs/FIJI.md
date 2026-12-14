@@ -2,7 +2,7 @@
 
 Make a figure with comparable panels.
 
-[Run in Fiji](#run-in-fiji) | [Read and save results](#read-and-save-results) | [Worked example](#worked-example) | [Automation](#automation)
+[Run in Fiji](#run-in-fiji) | [Read and save results](#read-and-save-results) | [Worked example](#worked-example) | [Automation](#automation) | [Numerical results and CSV](Analysis.md)
 
 ## Install
 
@@ -34,7 +34,21 @@ Open figure.png for review or figure.svg for layout work. In Supporting files, m
 
 Place two copies of one image side by side with identical ranges. They should look alike. Compare their manifest entries before applying the same settings to two samples.
 
+### Example output
+
+The example creates four TIFFs in a temporary directory, two subjects per group. Use the manifest to check which subject represents each group.
+
+| Group | Subject | Channel |
+| --- | --- | --- |
+| Control | S1 | Signal |
+| Control | S1 | Merge |
+| Treated | S2 | Merge |
+
+[Reproduce this table with the practice script](Analysis.md#worked-example).
+
 ## Automation
+
+[Run a self-contained Groovy example and export measurements](Analysis.md).
 
 Open **Plugins > Macros > Record...** and select Macro in the Recorder. Complete one guided export. Copy the recorded command, keep the metadata file with the inputs and change the output folder before replaying it.
 
