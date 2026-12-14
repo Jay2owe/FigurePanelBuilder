@@ -1,5 +1,7 @@
 # Figure Panel Builder
 
+[**Fiji guide**](docs/FIJI.md) - Make a figure with comparable panels. [Read results](docs/FIJI.md#read-and-save-results) | [Automation](docs/FIJI.md#automation)
+
 ## Save and reopen a figure
 
 Use **Save project** in the wizard footer to save a `.fpb.xml` project containing image inclusion, metadata, channel order/colours, locked display ranges, chosen sections, calibration/orientation overrides, panel layout and export settings. **Open project** restores that snapshot. Save explicitly after further edits.
