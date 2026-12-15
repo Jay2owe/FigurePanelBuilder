@@ -3,6 +3,16 @@
 
 ## Overview
 
+For the graphical workflow, see [FigurePanelBuilder desktop](Desktop.md). To launch from a script or notebook, use the following.
+
+```python
+import FigurePanelBuilder as fpb
+
+window = fpb.launch()  # starts with synthetic data
+```
+
+Pass a TIFF path, folder or named array dictionary to `fpb.launch(source)` to start with your own data. In a standalone script the call returns after the window closes. When a Qt application is already running, it returns the window immediately. The latest valid preview is available as `window.result`.
+
 [Install from PyPI](https://pypi.org/project/FigurePanelBuilder/) and use a script or notebook to create a figure from TIFFs or NumPy arrays. The same display limits apply to every row of a channel. Use [the Fiji guide](FIJI.md) for interactive editing and microscope containers.
 
 ```bash
@@ -29,7 +39,7 @@ result = fpb.run_pipeline(
     source, output=None, axes=None, channels=None, metadata=None,
     projection="max", percentiles=(0.1, 99.9), ranges=None,
     selection="all", brightest_percent=1, colors=None, merge=True,
-    pixel_size_um=None, scale_bar_um=None, panel_width=320, gap=8, dpi=300,
+    pixel_size_um=None, scale_bar_um=None, panel_width=320, gap=8, dpi=300, row_labels=None,
 )
 ```
 
@@ -49,6 +59,7 @@ result = fpb.run_pipeline(
 | `brightest_percent` | Percentage of the brightest projected pixels used for ranking. Rounds the number of pixels up. |
 | `colors`, `merge` | Supply one RGB hex string or Pillow colour name per channel. The default uses white for one channel or a repeating five-colour palette. The final column adds channels and clips at 255. Use `merge=False` to omit it. |
 | `pixel_size_um`, `scale_bar_um` | Set the horizontal micrometres per input pixel and desired bar length in micrometres. Calibration can be a number or dictionary keyed by image. TIFF calibration is not inferred. |
+| `row_labels` | Map image names to annotations, for example `{"Control_S1": "Control"}`. Source names stay in the manifest. |
 | `panel_width`, `gap`, `dpi` | Width and gap in pixels, and print resolution in dots per inch. Each panel retains its image aspect ratio. |
 
 ## Methods and presets
@@ -70,7 +81,7 @@ A `PanelResult` gives direct access to the data used to make the figure.
 | `result.settings` | Measurement options, channel names, resolved limits and package version. |
 | `result.to_dataframe()` | Independent copy of the measurement table. |
 | `result.to_csv(path)` | Write all rows. Omit the path to return CSV text. |
-| `result.render(...)` | Pillow RGB image. Accepts the display arguments from colors through dpi. |
+| `result.render(...)` | Pillow RGB image. Accepts the display arguments from colors through row_labels. |
 | `result.export(path, ...)` | Save the complete figure and return the directory path. Pass the desired display options again for a new export. |
 
 Each row identifies the **image**, **group**, **subject**, **channel** and whether it was **selected**. **mean** and **brightest_mean** are measured before contrast adjustment. **low** and **high** are display limits. **axes**, **shape**, **dtype** and **pixel_sha256** describe the input array and fingerprint its pixel bytes.

@@ -1,5 +1,7 @@
 # Figure Panel Builder
 
+[Open the standalone desktop app](Desktop.md)
+
 [Prefer Python? Build a grid without Fiji](Python.md) or [install FigurePanelBuilder from PyPI](https://pypi.org/project/FigurePanelBuilder/).
 
 Make a figure with comparable panels.

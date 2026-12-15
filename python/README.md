@@ -2,11 +2,18 @@
 
 Make microscopy panels from TIFF files or NumPy arrays. Lock contrast across images, choose one section per group or keep all images, and export a labelled PNG, an SVG with editable labels, RGB TIFF panels and measurement tables. Runs without Java or Fiji.
 
-Install with Python 3.10 or newer.
+Requires Python 3.10 or newer.
+
+## Open the desktop app
 
 ```bash
-python -m pip install FigurePanelBuilder
+python -m pip install --upgrade FigurePanelBuilder
+python -m FigurePanelBuilder
 ```
+
+Start with the synthetic demo or open a TIFF folder. Edit metadata, lock contrast, choose images, annotate rows and export the figure. [Follow the illustrated desktop guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md).
+
+From Python you can also open the app with `import FigurePanelBuilder as fpb` followed by `fpb.launch()`. The standard installation includes Qt Essentials. Scripts import the desktop library only when launching the app.
 
 ## Build a figure from synthetic data
 
@@ -43,6 +50,6 @@ result.to_csv("measurements.csv")
 
 Replace `fpb.demo()` with a TIFF file, a folder of TIFFs or a dictionary mapping image names to arrays. For arrays, the defaults are YX, CYX and ZCYX. Specify `axes="ZYX"` for a single-channel depth stack. Split time series first.
 
-The Python package covers scripted TIFF and array workflows. Use the [Fiji edition](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/FIJI.md) for the interactive layout editor, Bio-Formats containers and saved Fiji projects.
+The Python package covers scripted TIFF and array workflows. Use the [Fiji edition](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/FIJI.md) for Bio-Formats containers, free placement of annotations and saved Fiji projects.
 
 [Python guide, result fields and examples](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Python.md) · [Source](https://github.com/Jay2owe/FigurePanelBuilder/tree/main/python)

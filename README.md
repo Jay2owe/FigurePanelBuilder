@@ -14,7 +14,18 @@ print(result.selected)
 
 [**Fiji guide**](docs/FIJI.md) - Make a figure with comparable panels. [Read results](docs/FIJI.md#read-and-save-results) | [Automation](docs/FIJI.md#automation) | [Numerical results and CSV](docs/Analysis.md)
 
-## Save and reopen a figure
+## Open the desktop app
+
+```bash
+python -m pip install --upgrade FigurePanelBuilder
+python -m FigurePanelBuilder
+```
+
+Start with the synthetic demo or open a TIFF folder. Edit metadata, lock contrast, choose images, annotate rows and export the figure. [Follow the illustrated desktop guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md).
+
+From Python you can also open the app with `import FigurePanelBuilder as fpb` followed by `fpb.launch()`. The standard installation includes Qt Essentials. Scripts import the desktop library only when launching the app.
+
+## Save and reopen a figure in Fiji
 
 Use **Save project** in the wizard footer to save a `.fpb.xml` project containing image inclusion, metadata, channel order/colours, locked display ranges, chosen sections, calibration/orientation overrides, panel layout and export settings. **Open project** restores that snapshot. Save explicitly after further edits.
 

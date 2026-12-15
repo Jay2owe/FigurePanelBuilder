@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.2.0
+
+Open a standalone desktop wizard with `python -m FigurePanelBuilder` or `FigurePanelBuilder.launch()`. Edit metadata, channel limits, colours, row annotations and calibration. Export an annotated figure or just the measurements. The Python renderer now accepts `row_labels`.
+
 ## Python 0.1.0
 
 First native FigurePanelBuilder package for TIFFs and arrays. Includes synthetic images, shared contrast, subject-balanced selection, measurement tables and PNG, SVG and TIFF export.

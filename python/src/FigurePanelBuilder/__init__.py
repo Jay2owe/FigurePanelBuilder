@@ -9,8 +9,8 @@ import numpy as np
 import pandas as pd
 import tifffile
 
-__version__ = "0.1.0"
-__all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult"]
+__version__ = "0.2.0"
+__all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch"]
 
 
 def demo(seed=42):
@@ -132,17 +132,17 @@ class PanelResult:
         return self.measurements.to_csv(path, index=False)
 
     def render(self, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
-               panel_width=320, gap=8, dpi=300):
+               panel_width=320, gap=8, dpi=300, row_labels=None):
         """Return a Pillow RGB preview without writing files."""
         from .layout import compose
-        return compose(self, colors, merge, pixel_size_um, scale_bar_um, panel_width, gap, dpi)[0]
+        return compose(self, colors, merge, pixel_size_um, scale_bar_um, panel_width, gap, dpi, row_labels)[0]
 
     def export(self, output, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
-               panel_width=320, gap=8, dpi=300):
+               panel_width=320, gap=8, dpi=300, row_labels=None):
         """Write the figure and reproducibility files to a new directory."""
         from .layout import compose, write
         return write(self, Path(output), compose(self, colors, merge, pixel_size_um,
-                                               scale_bar_um, panel_width, gap, dpi))
+                                               scale_bar_um, panel_width, gap, dpi, row_labels))
 
 
 def analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
@@ -206,17 +206,27 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
 def run_pipeline(source, output=None, *, axes=None, channels=None, metadata=None,
                  projection="max", percentiles=(0.1, 99.9), ranges=None, selection="all",
                  brightest_percent=1, colors=None, merge=True, pixel_size_um=None,
-                 scale_bar_um=None, panel_width=320, gap=8, dpi=300):
+                 scale_bar_um=None, panel_width=320, gap=8, dpi=300, row_labels=None):
     """Measure the cohort, select sections, and optionally export a labelled grid."""
     result = analyze(source, axes=axes, channels=channels, metadata=metadata,
                      projection=projection, percentiles=percentiles, ranges=ranges,
                      selection=selection, brightest_percent=brightest_percent)
     if output is not None:
         result.export(output, colors=colors, merge=merge, pixel_size_um=pixel_size_um,
-                      scale_bar_um=scale_bar_um, panel_width=panel_width, gap=gap, dpi=dpi)
+                      scale_bar_um=scale_bar_um, panel_width=panel_width, gap=gap, dpi=dpi, row_labels=row_labels)
     return result
 
 
 def quick_grid(source, output=None, **options):
     """Include every image in input order, sharing contrast across the cohort."""
     return run_pipeline(source, output, selection="all", **options)
+
+
+def launch(source=None):
+    """Open the desktop wizard. Without a source it starts with synthetic data.
+
+    In an existing Qt session the window is returned immediately. Otherwise
+    this runs the application event loop until the window closes.
+    """
+    from .desktop import launch as start
+    return start(source)

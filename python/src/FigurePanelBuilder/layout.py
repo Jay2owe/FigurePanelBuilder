@@ -24,7 +24,7 @@ def _font(size):
     return ImageFont.load_default(size=size), False
 
 
-def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi):
+def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
         if type(value) is not int or value < minimum:
             raise ValueError(f"{key} must be an integer >= {minimum}")
@@ -43,7 +43,9 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi)
     margin = max(12, gap)
     header = size * 2 + margin
     names = result.selected
-    row_width = math.ceil(max(font.getlength(n) for n in names)) + 2 * margin
+    row_labels = row_labels or {}
+    captions = {n: row_labels.get(n, n) for n in names}
+    row_width = math.ceil(max(font.getlength(n) for n in captions.values())) + 2 * margin
     heights = [max(1, round(width * a.shape[1] / a.shape[2])) for a in
                (result.images[n] for n in names)]
     w = row_width + (width + gap) * len(titles) - gap + margin
@@ -66,7 +68,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi)
     y = header
     panels = []
     for i, (name, height) in enumerate(zip(names, heights)):
-        text(margin, y + height//2, name)
+        text(margin, y + height//2, captions[name])
         originals = result.images[name]
         px = pixel_size_um[name] if isinstance(pixel_size_um, Mapping) else pixel_size_um
         if px is not None and (not math.isfinite(px) or px <= 0):
@@ -105,13 +107,13 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi)
                     draw.rectangle((left,top,left+rw-1,top+rh-1), fill=color)
                     svg.append(f'<rect x="{left}" y="{top}" width="{rw}" height="{rh}" fill="{color}"/>')
                 text(cx, y+height-27, caption, True, "white", face)
-            panels.append((original,dict(image=name, channel=title, row=i+1, column=j+1,
+            panels.append((original,dict(image=name, row_label=captions[name], channel=title, row=i+1, column=j+1,
                             file=f"panels/r{i+1:03}_c{j+1:02}.tif", pixel_size_um=px,
                             color=colors[j] if j < len(colors) else "additive")))
         y += height + gap
     svg.append("</svg>")
     layout = dict(colors=list(colors), merge=merge, pixel_size_um=pixel_size_um,
-                  scale_bar_um=scale_bar_um, panel_width=width, gap=gap, dpi=dpi)
+                  scale_bar_um=scale_bar_um, panel_width=width, gap=gap, dpi=dpi, row_labels=captions)
     return canvas, "\n".join(svg), panels, layout
 
 

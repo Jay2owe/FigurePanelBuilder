@@ -1,0 +1,138 @@
+"""Test both launch routes and the real Qt controls without opening windows."""
+import os
+os.environ["QT_QPA_PLATFORM"] = "offscreen"
+
+import json
+from pathlib import Path
+import runpy
+import time
+
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+from PIL import Image
+import numpy as np
+import tifffile
+import FigurePanelBuilder as fpb
+
+
+@pytest.fixture(scope="module")
+def app():
+    instance = QApplication.instance() or QApplication(["tests"])
+    instance.setStyle("Fusion")
+    yield instance
+    for w in instance.topLevelWidgets():
+        w.close()
+
+
+def ready(w):
+    limit = time.monotonic() + 15
+    while w.job or w.debounce.isActive():
+        QApplication.processEvents()
+        time.sleep(.01)
+        assert time.monotonic()<limit, w.status.text()
+    QApplication.processEvents()
+
+
+def capture(w, page):
+    if not os.environ.get("FPB_CAPTURE"):
+        return
+    w.steps[page].click()
+    for width, height in [(1240,790),(895,615)]:
+        w.resize(width,height)
+        QApplication.processEvents()
+        QApplication.processEvents()
+        name = Path(os.environ["FPB_CAPTURE"])/f"step{page+1}-{width}.png"
+        assert w.grab().save(str(name))
+    w.resize(1240,790)
+
+
+def test_wizard(app,tmp_path):
+    w = fpb.launch()
+    ready(w)
+    assert w.result is not None, w.status.text()
+    assert w.result.selected == ["Control_S1","Treated_S2"]
+    for page in range(5):
+        capture(w,page)
+    w.steps[0].click()
+    w.meta.item(0,2).setText("Mouse A")
+    w.next.click()
+    w.channels.item(0,0).setText("DNA")
+    w.channels.item(0,1).setText("5")
+    w.channels.item(0,2).setText("900")
+    w.color(0,"#FF0000")
+    ready(w)
+    assert w.result.ranges["DNA"] == (5,900)
+    assert w.result.measurements.iloc[0].subject == "Mouse A"
+    w.steps[2].click()
+    w.mode.setCurrentIndex(2)
+    ready(w)
+    w.picks.item(1,0).setCheckState(Qt.Checked)
+    ready(w)
+    assert w.result.selected == ["Control_S1","Control_S2","Treated_S2"]
+    w.steps[3].click()
+    w.rows.selectRow(1)
+    w.move_row(-1)
+    w.rows.item(0,1).setText("A & B")
+    w.width_px.setValue(250)
+    w.gap.setValue(15)
+    ready(w)
+    assert w.result.selected[0]=="Control_S2"
+    w.steps[4].click()
+    path = tmp_path/"panels"
+    w.destination.setText(str(path))
+    w.next.click()
+    ready(w)
+    assert w.output_path==path, w.status.text()
+    assert "A &amp; B" in (path/"figure.svg").read_text(encoding="utf8")
+    assert json.loads((path/"settings.json").read_text())["row_labels"]["Control_S2"]=="A & B"
+    assert np.array_equal(Image.open(path/"figure.png"),w.result.render(**w.options))
+    w.next.click()
+    ready(w)
+    assert "new output" in w.status.text()
+    w.close()
+
+
+def test_real_stack(app,tmp_path):
+    path=tmp_path/"sample.tif"
+    tifffile.imwrite(path,np.arange(200,dtype=np.uint16).reshape(2,10,10),metadata={"axes":"ZYX"})
+    w=fpb.launch(path)
+    ready(w)
+    assert w.result.measurements["mean"].iloc[0]==149.5
+    w.projection.setCurrentIndex(1)
+    assert w.result is None
+    w.reload()
+    ready(w)
+    assert w.result.measurements["mean"].iloc[0]==99.5
+    w.channels.item(0,1).setText("900")
+    ready(w)
+    assert w.result is None and "limits" in w.status.text()
+    w.reset_limits()
+    ready(w)
+    assert w.result is not None
+    w.close()
+
+
+def test_module_entry(app):
+    runpy.run_module("FigurePanelBuilder",run_name="__main__")
+    w = next(x for x in app.topLevelWidgets() if x.isVisible() and x.windowTitle()=="FigurePanelBuilder")
+    ready(w)
+    assert w.result is not None
+    w.close()
+
+
+def test_failed_open_disables_export(app,tmp_path):
+    w=fpb.launch()
+    ready(w)
+    w.load(tmp_path)
+    ready(w)
+    assert w.result is None
+    assert "Could not open" in w.status.text()
+    w.destination.setText(str(tmp_path/"bad"))
+    w.export()
+    ready(w)
+    assert not (tmp_path/"bad").exists()
+    w.load(None)
+    ready(w)
+    assert w.result.selected==["Control_S1","Treated_S2"]
+    w.close()
