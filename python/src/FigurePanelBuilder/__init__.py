@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import tifffile
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 __all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch"]
 
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.3.0
+
+Measure, select, preview and export through seven headless actions. Read the offline guide with `FigurePanelBuilder.context`. New files are created automatically and replacing a CSV or PNG requires explicit confirmation in the request.
+
 ## Python 0.2.0
 
 Open a standalone desktop wizard with `python -m FigurePanelBuilder` or `FigurePanelBuilder.launch()`. Edit metadata, channel limits, colours, row annotations and calibration. Export an annotated figure or just the measurements. The Python renderer now accepts `row_labels`.

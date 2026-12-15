@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "FigurePanelBuilder"
-version = "0.2.0"
+version = "0.3.0"
 description = "Build microscopy figure panels with shared contrast, reproducible section selection and measurement tables."
 readme = "README.md"
 license = "BSD-3-Clause"
@@ -23,3 +23,6 @@ where = ["src"]
 
 [tool.pytest.ini_options]
 pythonpath = ["src"]
+
+[tool.setuptools.package-data]
+FigurePanelBuilder = ["README_AI.md", "FigurePanelBuilder_context.json"]

@@ -171,3 +171,22 @@ A representative panel illustrates one section. Use all independent subjects for
 ## References
 
 [Python package](https://pypi.org/project/FigurePanelBuilder/) · [Source and licence](https://github.com/Jay2owe/FigurePanelBuilder/tree/main/python)
+
+## Run without opening the desktop app
+
+Read the [usage guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/python/README_AI.md) or load the [structured guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/python/FigurePanelBuilder_context.json) in your assistant. Both are included in the Python installation.
+
+```bash
+python -m FigurePanelBuilder.agent_cli discover
+python -m FigurePanelBuilder.agent_cli inspect
+python -m FigurePanelBuilder.agent_cli context requests
+```
+
+The first command lists the actions. The second measures six synthetic images and returns 12 rows without writing files. The third shows how to preview a request and export a figure.
+
+```python
+from FigurePanelBuilder import context
+
+print(context.read("practice"))
+print(context.search("scale bar"))
+```

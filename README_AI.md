@@ -4,6 +4,8 @@ The [Fiji interface](docs/FIJI.md) and [Python package](docs/Python.md) share th
 
 ## Python
 
+Start with the [Python usage guide](python/README_AI.md) or the [portable topic index](python/FigurePanelBuilder_context.json). Use `python -m FigurePanelBuilder.agent_cli discover` to list headless actions.
+
 Run `python -m FigurePanelBuilder` or `FigurePanelBuilder.launch()` for the [standalone desktop app](docs/Desktop.md). Qt is loaded only when requested. Use the same PanelResult renderer for scripted and desktop exports. Keep synthetic calibration separate from real data.
 
 The standalone package in `python/` reads TIFF and NumPy data and requires no Fiji installation. Use `analyze` for values, `quick_grid` for all sections and `run_pipeline` for selection and export. Use `demo()` for practice. Inspect `result.measurements`, `result.selected`, `result.images` and `result.ranges` directly. Use `result.export` for a new figure directory. Treat scale calibration as explicit input.
