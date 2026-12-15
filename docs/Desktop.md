@@ -70,3 +70,13 @@ Use **Save measurements only…** if you only need the table. The demo produces 
 ## If the preview does not update
 
 Check the message at the bottom. The high limit must exceed the low limit. Manual selection needs at least one row. Use a shorter bar if it does not fit. The desktop app accepts TIFFs and in-memory arrays. Use the [Fiji plugin](FIJI.md) for microscope containers and Fiji project files.
+
+
+## Linux desktop requirements
+
+Use a graphical desktop session. If a minimal Debian or Ubuntu installation reports a missing `libEGL.so.1` or Qt platform plugin, install the desktop libraries and reopen the app.
+
+```bash
+sudo apt-get update
+sudo apt-get install libegl1 libgl1 libxkbcommon0 libxkbcommon-x11-0 libxcb-cursor0 libdbus-1-3 libfontconfig1 libxcb-icccm4 libxcb-keysyms1 libxcb-xinerama0 libxcb-shape0 libxcb-render-util0
+```
