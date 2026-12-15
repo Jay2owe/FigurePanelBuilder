@@ -1,5 +1,7 @@
 # Figure Panel Builder
 
+[Prefer Python? Build a grid without Fiji](Python.md) or [install FigurePanelBuilder from PyPI](https://pypi.org/project/FigurePanelBuilder/).
+
 Make a figure with comparable panels.
 
 [Run in Fiji](#run-in-fiji) | [Read and save results](#read-and-save-results) | [Worked example](#worked-example) | [Automation](#automation) | [Numerical results and CSV](Analysis.md)

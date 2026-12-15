@@ -1,5 +1,7 @@
 # Figure Panel Builder | Choose panels and inspect the manifest
 
+For Python, use the [native FigurePanelBuilder package](Python.md). This page uses Groovy in Fiji.
+
 [Use the Fiji interface](FIJI.md) | [Arguments](#arguments) | [Result object](#result-object) | [Worked example](#worked-example) | [Export CSV](#export-csv)
 
 ## Quick example

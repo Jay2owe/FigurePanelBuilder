@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.1.0
+
+First native FigurePanelBuilder package for TIFFs and arrays. Includes synthetic images, shared contrast, subject-balanced selection, measurement tables and PNG, SVG and TIFF export.
+
 All notable changes to Figure Panel Builder will be documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/) and this project adheres to
 [Semantic Versioning](https://semver.org/).

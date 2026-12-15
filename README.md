@@ -1,5 +1,17 @@
 # Figure Panel Builder
 
+**[Python guide](docs/Python.md)** · [FigurePanelBuilder on PyPI](https://pypi.org/project/FigurePanelBuilder/) · [Fiji guide](docs/FIJI.md)
+
+Install with `python -m pip install FigurePanelBuilder`. Run this in Python to try the native package without Fiji.
+
+```python
+import FigurePanelBuilder as fpb
+
+result = fpb.run_pipeline(fpb.demo(), output="example-panels",
+                          channels=["Nuclei", "Signal"], selection="representative")
+print(result.selected)
+```
+
 [**Fiji guide**](docs/FIJI.md) - Make a figure with comparable panels. [Read results](docs/FIJI.md#read-and-save-results) | [Automation](docs/FIJI.md#automation) | [Numerical results and CSV](docs/Analysis.md)
 
 ## Save and reopen a figure

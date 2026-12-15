@@ -1,0 +1,25 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "FigurePanelBuilder"
+version = "0.1.0"
+description = "Build microscopy figure panels with shared contrast, reproducible section selection and measurement tables."
+readme = "README.md"
+license = "BSD-3-Clause"
+license-files = ["LICENSE"]
+authors = [{name = "Jamie Malcolm"}]
+requires-python = ">=3.10"
+dependencies = ["numpy>=1.23", "pandas>=1.5", "Pillow>=10.1", "tifffile>=2023.1.23"]
+
+[project.urls]
+Homepage = "https://github.com/Jay2owe/FigurePanelBuilder"
+Documentation = "https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Python.md"
+Issues = "https://github.com/Jay2owe/FigurePanelBuilder/issues"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

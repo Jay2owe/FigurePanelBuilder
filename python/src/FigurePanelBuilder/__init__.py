@@ -1,0 +1,222 @@
+"""Native, in-memory measurement and shared-contrast microscopy panels."""
+
+from dataclasses import dataclass, field
+from pathlib import Path
+from collections.abc import Mapping
+import hashlib
+import math
+import numpy as np
+import pandas as pd
+import tifffile
+
+__version__ = "0.1.0"
+__all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult"]
+
+
+def demo(seed=42):
+    """Return six synthetic CYX sections with two fluorescence channels."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[:128, :160]
+    images = {}
+    for group, gain in [("Control", 1.0), ("Treated", 1.65)]:
+        for i in range(1, 4):
+            a = rng.normal(25, 4, (2, *x.shape))
+            for _ in range(33):
+                cx, cy = rng.uniform(5, 155), rng.uniform(5, 123)
+                d = ((x-cx)/rng.uniform(2, 4))**2 + ((y-cy)/rng.uniform(2, 4))**2
+                a[0] += rng.uniform(300, 800) * np.exp(-d/2)
+                a[1] += gain * rng.uniform(50, 400) * np.exp(-((np.sqrt(d)-2)**2)/0.6)
+            images[f"{group}_S{i}"] = a.round().clip(0, 65535).astype(np.uint16)
+    return images
+
+
+def _read(source, axes):
+    if isinstance(source, Mapping):
+        if not source:
+            raise ValueError("No images supplied")
+        for name, a in source.items():
+            if not isinstance(name, str) or not name.strip():
+                raise ValueError("Use nonempty image names")
+            a = np.asarray(a)
+            yield name, a, axes or {2:"YX", 3:"CYX", 4:"ZCYX"}.get(a.ndim, "")
+        return
+    root = Path(source)
+    paths = [root] if root.is_file() else sorted(
+        p for p in root.iterdir() if p.is_file() and p.suffix.lower() in (".tif", ".tiff"))
+    if not paths:
+        raise ValueError("No TIFF images found")
+    for path in paths:
+        with tifffile.TiffFile(path) as tif:
+            if len(tif.series) != 1:
+                raise ValueError(f"{path.name}: select a single series and pass it as an array")
+            s = tif.series[0]
+            yield path.name, s.asarray(), axes or s.axes
+
+
+def _project(a, axes, projection):
+    axes = axes.upper()
+    if axes in ("IYX", "QYX"):
+        axes = "ZYX"
+    if (len(axes) != a.ndim or len(set(axes)) != len(axes)
+            or not set("YX") <= set(axes) <= set("ZCYX")):
+        raise ValueError(f"Unsupported axes {axes!r}. Select one time point and specify Z, C, Y, X.")
+    if not a.size or a.dtype.kind not in "uif" or not np.isfinite(a).all():
+        raise ValueError("Expected nonempty finite real image data")
+    for axis in "ZC":
+        if axis not in axes:
+            a = a[None]
+            axes = axis + axes
+    a = a.transpose(*(axes.index(c) for c in "ZCYX"))
+    return {"max": np.max, "mean": np.mean, "sum": np.sum}[projection](a, axis=0)
+
+
+def _metadata(names, metadata):
+    if metadata is None:
+        return pd.DataFrame([
+            dict(image=n, group=n.split("_")[0] if "_" in n else "All",
+                 subject=Path(n).stem) for n in names])
+    df = (metadata.copy() if isinstance(metadata, pd.DataFrame)
+          else pd.read_csv(metadata, dtype=str, keep_default_na=False))
+    keys = ["image", "group", "subject"]
+    if not set(keys) <= set(df):
+        raise ValueError("Metadata requires image, group and subject columns")
+    if df[keys].isna().any().any() or any(df[k].astype(str).str.strip().eq("").any() for k in keys):
+        raise ValueError("Blank image, group or subject")
+    df = df[keys].astype(str)
+    if df.image.duplicated().any() or set(df.image) != set(names):
+        raise ValueError("Metadata must contain every image exactly once")
+    return df.set_index("image").loc[names].reset_index()
+
+
+def _select(data, selection):
+    if selection == "all":
+        return list(data.image.unique())
+    chosen = []
+    groups = data.group.unique()
+    if isinstance(selection, Mapping):
+        if set(selection) != set(groups):
+            raise ValueError("Supply one image for every group")
+    elif selection != "representative":
+        raise ValueError("Use all, representative or a group-to-image mapping")
+    for group, rows in data.groupby("group", sort=False):
+        if isinstance(selection, Mapping):
+            image = selection[group]
+            if image not in set(rows.image):
+                raise ValueError(f"{image} is not in {group}")
+        else:
+            means = rows.groupby(["subject", "channel"]).brightest_mean.mean().unstack()
+            span = (means.max() - means.min()).replace(0, 1)
+            subject = ((means - means.mean()).abs() / span).sum(axis=1).idxmin()
+            sections = rows[rows.subject == subject].pivot(
+                index="image", columns="channel", values="brightest_mean")
+            image = ((sections - means.loc[subject]).abs() / span).sum(axis=1).idxmin()
+        chosen.append(image)
+    return chosen
+
+
+@dataclass
+class PanelResult:
+    """Projected planes, measurements and rendering settings for a single cohort."""
+    measurements: pd.DataFrame
+    ranges: dict
+    selected: list
+    settings: dict
+    images: dict = field(repr=False)
+
+    def to_dataframe(self):
+        """Return one row per input and channel, including unselected images."""
+        return self.measurements.copy()
+
+    def to_csv(self, path=None):
+        """Write the full measurement table, or return CSV text without a path."""
+        return self.measurements.to_csv(path, index=False)
+
+    def render(self, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
+               panel_width=320, gap=8, dpi=300):
+        """Return a Pillow RGB preview without writing files."""
+        from .layout import compose
+        return compose(self, colors, merge, pixel_size_um, scale_bar_um, panel_width, gap, dpi)[0]
+
+    def export(self, output, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
+               panel_width=320, gap=8, dpi=300):
+        """Write the figure and reproducibility files to a new directory."""
+        from .layout import compose, write
+        return write(self, Path(output), compose(self, colors, merge, pixel_size_um,
+                                               scale_bar_um, panel_width, gap, dpi))
+
+
+def analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
+            percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1):
+    """Project images and measure unscaled pixels. No display or export required."""
+    if projection not in ("max", "mean", "sum"):
+        raise ValueError("projection must be max, mean or sum")
+    low, high = percentiles
+    if not 0 <= low < high <= 100 or not 0 < brightest_percent <= 100:
+        raise ValueError("Invalid percentiles or brightest_percent")
+    images, records = {}, []
+    labels = None
+    for name, a, order in _read(source, axes):
+        planes = _project(a, order, projection)
+        if labels is None:
+            labels = ([f"Channel {j+1}" for j in range(len(planes))]
+                      if channels is None else list(channels))
+            if (isinstance(channels, str) or not labels or len(set(labels)) != len(labels)
+                    or any(not isinstance(c, str) or not c.strip() for c in labels)):
+                raise ValueError("Provide unique channel names as a sequence")
+        if len(planes) != len(labels):
+            raise ValueError(f"{name}: channel count does not match")
+        images[name] = planes
+        digest = hashlib.sha256(np.ascontiguousarray(a).view(np.uint8)).hexdigest()
+        for c, plane in zip(labels, planes):
+            n = max(1, math.ceil(plane.size * brightest_percent / 100))
+            top = np.partition(plane.ravel(), -n)[-n:]
+            records.append(dict(image=name, channel=c, mean=float(plane.mean(dtype=float)),
+                                brightest_mean=float(top.mean(dtype=float)), axes=order,
+                                shape="x".join(map(str, a.shape)), dtype=str(a.dtype),
+                                pixel_sha256=digest))
+    data = pd.DataFrame(records).merge(_metadata(list(images), metadata), on="image",
+                                       how="left", validate="many_to_one")
+    selected = _select(data, selection)
+    data["selected"] = data.image.isin(selected)
+    ranges = {} if ranges is None else ranges
+    if set(ranges) - set(labels):
+        raise ValueError("Unknown channel in ranges")
+    limits = {}
+    for index, label in enumerate(labels):
+        if label in ranges:
+            lo, hi = map(float, ranges[label])
+        else:
+            pooled = np.concatenate([a[index].ravel() for a in images.values()])
+            lo, hi = map(float, np.percentile(pooled, [low, high], method="inverted_cdf"))
+            if lo == hi:
+                lo, hi = float(pooled.min()), float(pooled.max())
+                if lo == hi:
+                    lo, hi = min(0., lo), max(1., hi)
+        if not math.isfinite(lo) or not math.isfinite(hi) or hi <= lo:
+            raise ValueError(f"Invalid range for {label}")
+        limits[label] = (lo, hi)
+    data["low"] = data.channel.map({k:v[0] for k,v in limits.items()})
+    data["high"] = data.channel.map({k:v[1] for k,v in limits.items()})
+    settings = dict(version=__version__, projection=projection, percentiles=list(percentiles),
+                    brightest_percent=brightest_percent, selection=selection, axes=axes,
+                    channels=labels, ranges=limits)
+    return PanelResult(data, limits, selected, settings, images)
+
+
+def run_pipeline(source, output=None, *, axes=None, channels=None, metadata=None,
+                 projection="max", percentiles=(0.1, 99.9), ranges=None, selection="all",
+                 brightest_percent=1, colors=None, merge=True, pixel_size_um=None,
+                 scale_bar_um=None, panel_width=320, gap=8, dpi=300):
+    """Measure the cohort, select sections, and optionally export a labelled grid."""
+    result = analyze(source, axes=axes, channels=channels, metadata=metadata,
+                     projection=projection, percentiles=percentiles, ranges=ranges,
+                     selection=selection, brightest_percent=brightest_percent)
+    if output is not None:
+        result.export(output, colors=colors, merge=merge, pixel_size_um=pixel_size_um,
+                      scale_bar_um=scale_bar_um, panel_width=panel_width, gap=gap, dpi=dpi)
+    return result
+
+
+def quick_grid(source, output=None, **options):
+    """Include every image in input order, sharing contrast across the cohort."""
+    return run_pipeline(source, output, selection="all", **options)

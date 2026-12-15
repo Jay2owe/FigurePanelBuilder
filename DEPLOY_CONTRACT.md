@@ -1,11 +1,23 @@
 # Figure Panel Builder deploy contract
 
-<!-- deploy-required-channels: ["local-fiji", "github-release", "zenodo", "imagej-update-site"] -->
+<!-- deploy-required-channels: ["local-fiji", "github-release", "zenodo", "imagej-update-site", "pypi"] -->
 
 Bare `deploy` means a local Fiji candidate install only. It does not push Git
 or publish any public channel. `publish` completes every channel below in order.
 
-## Identity and artifact
+## Python release
+
+FigurePanelBuilder has independent Fiji and Python versions. A request to publish Python targets the Python source on GitHub, the linked researcher guide and PyPI only. Fiji-only releases follow the Fiji channels below. For a combined release apply both sets of gates and publish each changed component once. Keep the Java version, citation and update-site artifact unchanged during a Python-only release.
+
+<!-- deploy-doc-surfaces: {"update":["CHANGELOG.md","README.md","CITATION.cff","README_AI.md","docs/FIJI.md","docs/Analysis.md","docs/Python.md","python/README.md"],"ignore":["docs/gui-screenshots/regenerate/**","docs/software-alignment.md","src/test/**","python/build/**","python/dist/**","python/src/*.egg-info/**","PUBLISHING_AUDIT.md","AGENTS.md","CLAUDE.md","graphify-out/**",".claude/**",".codex/**"]} -->
+
+1. Confirm the distribution and import are both exactly `FigurePanelBuilder`. Set a new version in `python/pyproject.toml` and `python/src/FigurePanelBuilder/__init__.py`. Record changes in the Python section of the changelog. Compare the two LICENSE files.
+2. Update [Python examples](docs/Python.md), the [PyPI description](python/README.md), README, project context and relevant wiki links. Run the documentation and ImageJ guide audits. Regenerate the synthetic preview for rendering changes and inspect the output.
+3. From `python/` run `python -m pytest -q tests`, `python -m build` and `python -m twine check --strict dist/*`. Inspect the wheel and source archive for unintended files and secrets. Install the wheel outside the source tree and exercise the demo and exports. Keep build products out of Git.
+4. Push the reviewed revision to main. Run the manual [Publish Python package](.github/workflows/publish-python.yml) workflow on main with the exact Python version. The PyPI trusted publisher is Jay2owe/FigurePanelBuilder, workflow publish-python.yml, environment pypi. Only the publishing job gets OpenID Connect permission. Never store a token in this repository.
+5. Confirm the wheel and source archive at https://pypi.org/project/FigurePanelBuilder/ and the workflow commit. Install the exact published version in a clean environment. Confirm package metadata, case-sensitive import, six demo images, 12 measurement rows, two representative rows in the grid and readable exports. Record the published file hashes and run URL. Never replace an existing PyPI version.
+
+## Fiji identity and artifact
 
 - Read the version from `pom.xml` at deployment time; `CITATION.cff`, the
   README install line and `CHANGELOG.md` must name the same version.

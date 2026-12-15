@@ -1,0 +1,59 @@
+name: Publish Python package
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Exact Python version to publish from main"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: python
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Check release identity
+        env:
+          VERSION: ${{ inputs.version }}
+        run: |
+          python -c 'import tomllib, os; data=tomllib.load(open("pyproject.toml", "rb"))["project"]; assert data["name"] == "FigurePanelBuilder" and data["version"] == os.environ["VERSION"]'
+          cmp LICENSE ../LICENSE
+      - run: python -m pip install build twine pytest
+      - run: python -m build
+      - run: python -m twine check --strict dist/*
+      - run: python -m pip install dist/*.whl
+      - run: python -m pytest -q -o pythonpath= tests
+      - name: Exercise the installed package outside the source tree
+        run: |
+          cd "$RUNNER_TEMP"
+          python -c 'import FigurePanelBuilder as f; import importlib.metadata as m; assert m.metadata("FigurePanelBuilder")["Name"] == "FigurePanelBuilder"; r=f.run_pipeline(f.demo(), "panels", selection="representative"); assert len(r.selected)==2'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: python/dist/
+          if-no-files-found: error
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/FigurePanelBuilder/
+    permissions:
+      id-token: write
+      contents: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+      - uses: pypa/gh-action-pypi-publish@release/v1
