@@ -476,3 +476,70 @@ def test_calibrated_series_and_rotated_scale_bars(app,tmp_path):
     assert fpb.analyze(path).settings["embedded_pixel_sizes_um"]=={"imagej.tif":[.5,.25]}
     tifffile.imwrite(path,np.ones((120,160),np.uint8),resolution=(300,300),resolutionunit="INCH")
     assert not fpb.analyze(path).settings["embedded_pixel_sizes_um"]
+
+
+def test_editors_drag_cancel_and_save(app,tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtTest import QTest
+    w = fpb.launch()
+    def drag(canvas,start,end):
+        QTest.mousePress(canvas,Qt.LeftButton,pos=start)
+        QTest.mouseMove(canvas,end,delay=12)
+        QTest.mouseRelease(canvas,Qt.LeftButton,pos=end)
+        ready(w)
+    try:
+        ready(w)
+        w.steps[3].click()
+        w.fields["mode"].setCurrentIndex(1)
+        ready(w)
+        dialog = w.dialogs["Annotations"]
+        dialog.show()
+        ready(w)
+        canvas = dialog.canvas
+        app.processEvents()
+        def point(key,handle=False):
+            area = dict(canvas.targets)[key]
+            pos = area.bottomRight() if handle else area.center()
+            return (canvas.origin+pos*canvas.scale).toPoint()
+        drag(canvas,point("note"),QPoint(canvas.width()-85,85))
+        assert w.fields["note_corner"].currentText()=="Top right"
+        w.fields["snap"].setChecked(False)
+        drag(canvas,point("bar"),canvas.rect().center())
+        assert .4<w.free_positions["bar"][0]<.6
+        before = w.fields["annotation_size"].value()
+        p = point("note",True)
+        drag(canvas,p,p+QPoint(4,14))
+        assert w.fields["annotation_size"].value()>before
+        dialog.reject()
+        ready(w)
+        assert not w.free_positions and w.fields["snap"].isChecked()
+        assert w.fields["annotation_size"].value()==before
+        assert w.fields["note_corner"].currentText()=="Top left"
+        dialog = w.dialogs["External labels"]
+        dialog.show()
+        ready(w)
+        canvas = dialog.canvas
+        QTest.mouseClick(canvas,Qt.LeftButton,pos=point(("channel","Nuclei")))
+        dialog.text.selectAll()
+        QTest.keyClicks(dialog.text,"DNA")
+        w.fields["channel_rotation"].setCurrentIndex(1)
+        w.fields["subject_rotation"].setCurrentIndex(2)
+        ready(w)
+        QTest.mouseClick(dialog.ok,Qt.LeftButton)
+        ready(w)
+        assert "Nuclei" in w.result.ranges
+        folder = w.result.export(tmp_path/"labels",**w.options)
+        svg = (folder/"figure.svg").read_text(encoding="utf8")
+        assert "rotate(-90)" in svg and "rotate(90)" in svg
+        assert ">DNA</text>" in svg
+        assert np.array_equal(Image.open(folder/"figure.png"),w.result.render(**w.options))
+        spacing = w.dialogs["Spacing"]
+        spacing.show()
+        ready(w)
+        old = w.gap.value()
+        w.gap.setValue(old+10)
+        spacing.reject()
+        ready(w)
+        assert w.gap.value()==old
+    finally:
+        w.close()

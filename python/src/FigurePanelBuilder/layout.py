@@ -93,9 +93,28 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         svg.append(f'<text x="{x}" y="{y}" text-anchor="{anchor}" dominant-baseline="central" '
                    f'font-family="sans-serif" font-size="{face.size}" fill="{fill}">{escape(label)}</text>')
 
+    controls = {"labels":[]}
     if design:
-        for left, middle, label, center, face in external:
-            text(left, middle, label, center, face=face)
+        for left, middle, label, center, face, key, rotation in external:
+            span = math.ceil(face.getlength(label))
+            if rotation=="Horizontal":
+                text(left, middle, label, center, face=face)
+                bounds = (left-span/2 if center else left, middle-face.size/2, span, face.size)
+            else:
+                direction = -90 if rotation=="Rotate left" else 90
+                raster_face = _font(face.size*scale)[0]
+                tile = Image.new("RGBA", (math.ceil(raster_face.getlength(label))+6, (face.size+6)*scale))
+                ImageDraw.Draw(tile).text((tile.width//2,tile.height//2),label,font=raster_face,
+                                          fill="#202834",anchor="mm")
+                tile = tile.rotate(-direction,expand=True)
+                canvas.paste(tile,(left*scale-tile.width//2,middle*scale-tile.height//2),tile)
+                svg.append(f'<text transform="translate({left} {middle}) rotate({direction})" '
+                           f'text-anchor="middle" dominant-baseline="central" font-family="sans-serif" '
+                           f'font-size="{face.size}" fill="#202834">{escape(label)}</text>')
+                bounds = (left-face.size/2,middle-span/2,face.size,span)
+            controls["labels"].append((key,bounds))
+        if preview is not None:
+            canvas.info["controls"] = controls
     for j, title in enumerate([] if design else titles):
         if font.getlength(title) > width - 4:
             raise ValueError("Shorten channel names or increase panel_width")
@@ -136,6 +155,10 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 panel.save(buf, format="PNG")
                 payload = base64.b64encode(buf.getvalue()).decode("ascii")
                 svg.append(f'<image x="{x}" y="{y}" width="{width}" height="{height}" xlink:href="data:image/png;base64,{payload}"/>')
+            first = i==0 and j==0
+            free = design.get("free_positions",{}) if design else {}
+            if first:
+                controls["panel"] = (x,y,x+width,y+height)
             if design and design["annotation"]:
                 record = result.measurements.loc[result.measurements.image == name].iloc[0]
                 note = design["annotation"]
@@ -149,12 +172,18 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     raise ValueError("Shorten the annotation or reduce its font size.")
                 left = x+6 if corner.endswith("left") else x+width-span-6
                 inset = face.size//2+6
-                if scale_bar_um and corner == design["bar_corner"]:
+                if scale_bar_um and not free and corner == design["bar_corner"]:
                     inset += 40
                 if inset+face.size//2 > height:
                     raise ValueError("Use different corners for the annotation and scale bar.")
-                text(left, y+(inset if corner.startswith("Top") else height-inset),
-                     note, fill=design["ink"], face=face)
+                center_y = y+(inset if corner.startswith("Top") else height-inset)
+                if "note" in free:
+                    fx,fy = free["note"]
+                    left = x+round((width-span)*fx)
+                    center_y = y+round((height-face.size)*fy)+face.size//2
+                if first:
+                    controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
+                text(left,center_y,note,fill=design["ink"],face=face)
             if scale_bar_um is not None:
                 face, unicode_units = _font(min(16,size))
                 caption = f"{scale_bar_um:g} " + ("µm" if unicode_units else "um")
@@ -166,6 +195,12 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 if corner.endswith("left"):
                     cx = x + 5 + box//2
                 bottom = y+41 if corner.startswith("Top") else y+height
+                if "bar" in free:
+                    fx,fy = free["bar"]
+                    cx = x+round((width-box)*fx)+box//2
+                    bottom = y+round((height-36)*fy)+41
+                if first:
+                    controls["bar"] = (cx-x-box//2,bottom-y-41,box,36)
                 thickness = design["thickness"] if design else 3
                 for left, top, rw, rh, color in [
                     (cx-box//2, bottom-41, box, 36, "black"),

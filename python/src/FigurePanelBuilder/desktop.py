@@ -477,7 +477,16 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.merge.setChecked(True)
         self.merge.setEnabled(len(result.ranges)>1)
         self.pixel.setText("0.5" if example else "")
-        self.show_bar.setChecked(example)
+        embedded = result.settings.get("embedded_pixel_sizes_um",{})
+        calibrated = bool(embedded) and all(n in embedded for n in names)
+        self.pixel.setPlaceholderText("Embedded metadata" if calibrated else "e.g. 0.5")
+        if calibrated:
+            shortest = min(result.images[n].shape[2]*embedded[n][0] for n in names)
+            length = next((v for v in (100,50,20,10,5,2,1,.5,.2,.1) if v<=shortest*.3),shortest*.2)
+            self.length.setText(f"{length:g}")
+        else:
+            self.length.setText("10")
+        self.show_bar.setChecked(example or calibrated)
         self.destination.clear()
         self.open_output.setEnabled(False)
         self.progress_bar.setValue(0)
@@ -757,6 +766,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             list(result.ranges)[channel] + " across images",
             "Compare and select", "Arrange rows", "Final figure"
         ][page])
+        if page==3:
+            self.layout_image = self.browser.layout_image
+            for dialog in self.dialogs.values():
+                if dialog.isVisible():
+                    dialog.refresh(self.layout_image)
         self.draw(result, options, image)
         requested, self.export_request = self.export_request, None
         if requested and requested == self.destination.text().strip() and page == 4:
@@ -833,6 +847,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.export_request = None
         self.status.setStyleSheet("color:#ac3130;")
         self.status.setText(str(e) or "Could not complete this step.")
+        for dialog in self.dialogs.values():
+            if dialog.isVisible():
+                dialog.ok.setEnabled(False)
+                dialog.message.setText(str(e))
 
     def browse(self):
         folder = QFileDialog.getExistingDirectory(self,"Choose parent folder")

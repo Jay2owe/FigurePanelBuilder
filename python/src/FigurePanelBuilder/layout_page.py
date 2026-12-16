@@ -49,22 +49,25 @@ class LayoutPage:
         self.width_px = self.number(96,4096,260)
         self.gap = self.number(0,160,4)
         box.addLayout(row(W.QLabel("Panel width"),self.width_px,W.QLabel("Gap"),self.gap))
+        from .editors import Editor
         self.fields = {}
         self.dialogs = {}
         for title, settings in [
-            ("Spacing", [("margin","Outer margin",6),("row_gap","Rows",8),("group_gap","Groups",12),
-                         ("header_gap","Channel header",4),("label_gap","Subject label",6)]),
+            ("Spacing", [("row_gap","Row gap",8),("group_gap","Column gap",12),("margin","Margin",6)]),
             ("External labels", [("groups","Show group names",True),("heading","Group size",15),
                                  ("channels","Show channel names",True),("channel","Channel size",16),
+                                 ("channel_rotation","Orientation",["Horizontal","Rotate left","Rotate right"]),
+                                 ("header_gap","Header distance",4),
+                                 ("subject_rotation","Row orientation",["Horizontal","Rotate left","Rotate right"]),
+                                 ("label_gap","Row distance",6),
                                  ("subjects","Show subject and section",True),("subject","Subject size",14)]),
             ("Annotations", [("mode","Panel label",["None","Channel name","Image name","Group + subject","Custom"]),
                              ("custom","Custom text","{channel}"),("note_corner","Label position",CORNERS[2:]+CORNERS[:2]),
                              ("ink","Label colour",["white","black","yellow"]),("annotation_size","Label size",18),
-                             ("thickness","Bar thickness",6)])]:
-            dialog = W.QDialog(self)
+                             ("thickness","Bar thickness",6),("snap","Snap dragged objects to corners",True)])]:
+            dialog = Editor(self,title)
             self.dialogs[title] = dialog
-            dialog.setWindowTitle("Edit "+title.lower())
-            form = W.QFormLayout(dialog)
+            form = dialog.form
             for key, label, default in settings:
                 if isinstance(default,bool):
                     field = W.QCheckBox()
@@ -78,10 +81,15 @@ class LayoutPage:
                     field.textChanged.connect(self.changed)
                     form.addRow(W.QLabel("{channel}   {image}   {group}   {subject}   {section}"))
                 else:
-                    field = self.number(0 if title=="Spacing" else 1, 9 if key=="thickness" else 128, default)
+                    field = self.number(0 if title=="Spacing" or key.endswith("_gap") else 1, 9 if key=="thickness" else 128, default)
                 self.fields[key] = field
-                form.addRow(label, field)
-            form.addRow(button("Done",dialog.accept))
+                if title=="Spacing":
+                    dialog.add_slider(label,field)
+                else:
+                    form.addRow(label,field)
+            dialog.complete()
+        self.fields["note_corner"].currentTextChanged.connect(lambda: self.free_positions.pop("note",None))
+        self.bar_corner.currentTextChanged.connect(lambda: self.free_positions.pop("bar",None))
         box.addLayout(row(button("Spacing…",self.dialogs["Spacing"].show),
                           button("External labels…",self.dialogs["External labels"].show)))
         box.addLayout(row(button("Annotations…",self.dialogs["Annotations"].show),
@@ -89,6 +97,7 @@ class LayoutPage:
         self.reset_layout()
 
     def reset_layout(self):
+        self.free_positions, self.label_text = {}, {}
         self.headings, self.assignments, self.calibration = {}, {}, {}
         self.group_name.clear()
 
@@ -151,7 +160,7 @@ class LayoutPage:
             else:
                 design[key] = field.text()
         design["annotation"] = ["","{channel}","{image}","{group} {subject}",design["custom"]][self.fields["mode"].currentIndex()]
-        return dict(design, rows={g:self.assignments[g] for g in groups},
+        return dict(design, free_positions=dict(self.free_positions), label_text=dict(self.label_text), rows={g:self.assignments[g] for g in groups},
                     headings={g:self.headings[g] for g in groups if g in self.headings},
                     bar_corner=self.bar_corner.currentText(),
                     calibration={n:self.calibration[n] for n in selected if n in self.calibration})

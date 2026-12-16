@@ -138,6 +138,8 @@ class Projects:
         design = options["design"]
         self.bar_corner.setCurrentText(design["bar_corner"])
         for key,field in self.fields.items():
+            if key not in design:
+                continue
             value = design[key]
             if isinstance(field,W.QCheckBox):
                 field.setChecked(value)
@@ -147,6 +149,8 @@ class Projects:
                 field.setCurrentText(value)
             else:
                 field.setText(value)
+        self.free_positions = dict(design.get("free_positions",{}))
+        self.label_text = dict(design.get("label_text",{}))
         self.destination.setText(state["destination"])
         self.scale_box.setCurrentIndex(state["scale"])
         for key,value in state["formats"].items():
