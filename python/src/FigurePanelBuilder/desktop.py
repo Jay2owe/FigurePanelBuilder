@@ -11,7 +11,7 @@ from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout,
     QHeaderView, QSlider, QLabel, QStackedWidget, QLineEdit, QComboBox, QSpinBox,
     QTableWidget, QTableWidgetItem, QCheckBox, QFileDialog, QColorDialog,
-    QGraphicsView, QGraphicsScene, QSplitter, QAbstractItemView, QScrollArea,
+    QGraphicsView, QGraphicsScene, QSplitter, QAbstractItemView, QScrollArea, QMessageBox,
 )
 from . import _analyze, demo, _rank_subjects
 from .metadata_page import MetadataPage
@@ -247,7 +247,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         footer.addWidget(self.save_project_button)
         footer.addStretch()
         footer.addWidget(self.source_label)
-        footer.addWidget(button("Cancel", self.close))
+        self.cancel_button = button("Cancel",self.request_close)
+        footer.addWidget(self.cancel_button)
         footer.addWidget(self.next)
         outer.addLayout(footer)
         self.build_pages()
@@ -941,9 +942,26 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             except Exception as e:
                 self.error(e)
 
+    def confirm_close(self):
+        if self.base is None or self.source is None:
+            return True
+        answer = QMessageBox.question(self,"Close FigurePanelBuilder?",
+            "Close this window? Any changes since the last project save will be lost.",
+            QMessageBox.Close | QMessageBox.Cancel,QMessageBox.Cancel)
+        return answer==QMessageBox.Close
+
+    def request_close(self):
+        if self.job and self.job[2]:
+            self.error("Allow the current operation to finish before closing.")
+        elif self.confirm_close():
+            self.close()
+
     def closeEvent(self,event):
         if self.job and self.job[2]:
             self.error("Allow the current operation to finish before closing.")
+            event.ignore()
+            return
+        if event.spontaneous() and not self.confirm_close():
             event.ignore()
             return
         self.debounce.stop()

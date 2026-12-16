@@ -147,6 +147,7 @@ class ExportPage:
         self.progress_bar.setFormat("%p%   "+message.replace("%","％"))
 
     def finish_export(self,failed=False):
+        self.cancel_button.setEnabled(True)
         self.cancelling = None
         self.cancel_export.setEnabled(False)
         self.export_form.setEnabled(True)
@@ -184,6 +185,7 @@ class ExportPage:
             if pair:
                 calibration[name] = pair
         chart = chart_image(self.result) if choices["records"] and not self.grid_groups else None
+        self.cancel_button.setEnabled(False)
         self.cancelling = Event()
         self.open_output.setEnabled(False)
         self.cancel_export.setEnabled(True)

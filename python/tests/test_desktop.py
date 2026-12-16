@@ -329,9 +329,10 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         folder = tmp_path/"bundle"
         w.destination.setText(str(folder))
         QTest.mouseClick(w.next,Qt.LeftButton)
-        assert w.cancel_export.isEnabled()
+        assert w.cancel_export.isEnabled() and not w.cancel_button.isEnabled()
         QTest.mouseClick(w.cancel_export,Qt.LeftButton)
         ready(w)
+        assert w.cancel_button.isEnabled()
         assert not folder.exists() and not list(tmp_path.iterdir())
         assert "cancelled" in w.status.text()
         QTest.mouseClick(w.next,Qt.LeftButton)
@@ -739,6 +740,18 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         assert np.array_equal(before,w.result.render(**w.options))
     finally:
         w.close()
+
+
+def test_cancel_button_protects_a_loaded_project(app,monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+    w = fpb.launch(fpb.demo())
+    ready(w)
+    answers = iter([QMessageBox.Cancel,QMessageBox.Close])
+    monkeypatch.setattr(QMessageBox,"question",lambda *args:next(answers))
+    w.cancel_button.click()
+    assert w.isVisible() and w.result is not None
+    w.cancel_button.click()
+    assert not w.isVisible()
 
 
 def test_imagej_tiff_colours_and_reserved_names(app,tmp_path):
