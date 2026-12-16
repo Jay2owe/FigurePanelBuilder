@@ -17,6 +17,7 @@ from . import _analyze, demo, _select
 from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
 from .export_page import ExportPage
+from .project_page import Projects
 from .layout_page import LayoutPage
 from .chooser import ChoicePage, prepare
 from .layout import PALETTE
@@ -153,7 +154,7 @@ class Preview(QGraphicsView):
             self.zoom()
 
 
-class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWidget):
+class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Projects, QWidget):
     export_progress = Signal(str,int,int)
     reading = Signal(str, int, object)
 
@@ -240,6 +241,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         footer.addWidget(self.back)
         footer.addWidget(self.inspect)
         footer.addWidget(self.guide)
+        self.open_project_button = button("Open project…",self.open_project)
+        self.save_project_button = button("Save project…",self.save_project)
+        footer.addWidget(self.open_project_button)
+        footer.addWidget(self.save_project_button)
         footer.addStretch()
         footer.addWidget(self.source_label)
         footer.addWidget(button("Cancel", self.close))
@@ -356,6 +361,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
             self.pending = True if self.job else False
 
     def reload(self):
+        if self.job:
+            return
         self.load(self.source, reload=True)
 
     def warm_next(self):
@@ -396,6 +403,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
                            projection=projection)
+        self.reload_state = (self.project_state() if reload and self.base is not None
+                             and hasattr(self,"options") and not self.load_failed else None)
         self.debounce.stop()
         self.export_request = None
         self.result = None
@@ -408,7 +417,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         self.load_failed = True
         self.start(read, partial(self.loaded,source,reload), "Reading images…")
 
-    def loaded(self, source, reload, result):
+    def loaded(self, source, reload, result, restore=False):
         self.updating = True
         previous = {self.meta.item(i,0).text(): [self.meta.item(i,j).text() for j in (1,2,3)]
                     + [self.meta.item(i,4).checkState()==Qt.Checked]
@@ -420,7 +429,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         self.overrides.clear()
         self.cards = None
         self.rail_signature = None
-        self.channel_key = None
+        self.channel_key = (tuple(range(len(result.ranges))), ())
         self.browser = Browser(result.images)
         self.to_warm = ((name, i) for name, planes in result.images.items()
                         if max(planes.shape[1:]) > 320 for i in range(len(planes)))
@@ -436,7 +445,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         example = source is None
         self.source_label.setText("Synthetic demo" if example else
             ("Array collection" if isinstance(source,dict) else Path(source).name))
-        self.source_label.setMaximumWidth(300)
+        self.source_label.setMaximumWidth(260)
+        self.source_label.setMinimumWidth(0)
+        self.source_label.setSizePolicy(self.source_label.sizePolicy().Policy.Preferred,
+                                        self.source_label.sizePolicy().Policy.Preferred)
         self.source_label.setToolTip(str(source) if isinstance(source, (str, Path)) else self.source_label.text())
         names = list(result.images)
         self.order = names.copy()
@@ -470,6 +482,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         self.open_output.setEnabled(False)
         self.progress_bar.setValue(0)
         self.progress_bar.setFormat('Ready')
+        if restore:
+            return
+        previous_state = getattr(self,"reload_state",None)
+        self.reload_state = None
+        if (previous_state and set(previous_state["order"])==set(result.images)
+                and len(previous_state["channels"])==len(result.ranges)):
+            self.apply_controls(previous_state,reset_ranges=True)
         self.updating = False
         self.refresh()
 
@@ -767,6 +786,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         self.status.setStyleSheet("")
         self.status.setText(message)
         self.pages.setEnabled(not lock)
+        self.open_project_button.setEnabled(not lock)
+        self.save_project_button.setEnabled(not lock)
         for step in self.steps:
             step.setEnabled(not lock)
         self.back.setEnabled(not lock and self.pages.currentIndex()>0)
@@ -782,6 +803,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWid
         self.timer.stop()
         self.job = None
         self.pages.setEnabled(True)
+        self.open_project_button.setEnabled(True)
+        self.save_project_button.setEnabled(True)
         for step in self.steps:
             step.setEnabled(True)
         self.back.setEnabled(self.pages.currentIndex()>0)

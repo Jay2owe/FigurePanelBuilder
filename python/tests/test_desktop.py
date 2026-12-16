@@ -372,3 +372,76 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert not (only/"All project images").exists()
     finally:
         w.close()
+
+
+def test_reopen_project_and_refuse_changed_source(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from PySide6.QtTest import QTest
+
+    root = tmp_path/"images"
+    root.mkdir()
+    for name,planes in list(fpb.demo().items())[:3]:
+        tifffile.imwrite(root/f"{name}.tif",np.stack((planes,planes//2)),
+                         metadata={"axes":"ZCYX"},photometric="minisblack")
+    project = tmp_path/"test.fpb.json"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+    w = fpb.launch(root)
+    try:
+        ready(w)
+        w.meta.item(0,4).setCheckState(Qt.Unchecked)
+        w.channels.item(0,0).setText("Blue nuclei")
+        w.move_channel(0,1)
+        w.mode.setCurrentIndex(0)
+        w.orient("Control_S2.tif","rotate-right")
+        w.fields["mode"].setCurrentIndex(1)
+        w.steps[3].click()
+        ready(w)
+        w.rows.item(0,1).setText("Label")
+        ready(w)
+        w.projection.setCurrentIndex(1)
+        w.reload()
+        ready(w)
+        assert w.result.settings["projection"]=="mean", w.status.text()
+        assert w.result.selected==["Control_S2.tif","Control_S3.tif"]
+        assert list(w.result.ranges)==["C2","Blue nuclei"]
+        assert w.rows.item(0,1).text()=="Label"
+        w.channels.item(0,1).setText("5")
+        w.scale_box.setCurrentIndex(2)
+        w.formats["all_png"].click()
+        ready(w)
+        before = np.asarray(w.result.render(**w.options))
+        QTest.mouseClick(w.save_project_button,Qt.LeftButton)
+        ready(w)
+        original = project.read_bytes()
+        QTest.mouseClick(w.save_project_button,Qt.LeftButton)
+        ready(w)
+        assert "protected" in w.status.text()
+        assert project.read_bytes()==original
+    finally:
+        w.close()
+
+    w = fpb.launch()
+    try:
+        ready(w)
+        root.rename(tmp_path/"moved")
+        monkeypatch.setattr(QFileDialog,"getExistingDirectory",lambda *a:str(tmp_path/"moved"))
+        QTest.mouseClick(w.open_project_button,Qt.LeftButton)
+        ready(w)
+        assert w.pages.currentIndex()==3,w.status.text()
+        assert w.result.ranges["Blue nuclei"][0]==5
+        assert w.formats["all_png"].isChecked()
+        assert w.scale_box.currentIndex()==2
+        assert w.orientations["Control_S2.tif"]=="rotate-right"
+        assert np.array_equal(before,w.result.render(**w.options))
+        current = w.base
+        changed = tmp_path/"moved"/"Control_S2.tif"
+        planes = tifffile.imread(changed)
+        planes.flat[0] += 1
+        tifffile.imwrite(changed,planes,metadata={"axes":"ZCYX"},photometric="minisblack")
+        QTest.mouseClick(w.open_project_button,Qt.LeftButton)
+        ready(w)
+        assert "Source images changed" in w.status.text()
+        assert w.base is current
+    finally:
+        w.close()

@@ -1,0 +1,157 @@
+"""Snapshot wizard controls on the UI thread and check source pixels off-thread."""
+from collections.abc import Mapping
+from functools import partial
+from pathlib import Path
+
+from PySide6 import QtWidgets as W
+from PySide6.QtCore import Qt
+
+from .projects import fingerprints, read_project, load_project_file, save_project_file
+
+FILTER = "FigurePanelBuilder project (*.fpb.json)"
+PROJECTIONS = ("max","mean","sum","first")
+
+
+class Projects:
+    def project_state(self):
+        def checked(item):
+            return item.checkState()==Qt.Checked
+        names = list(self.base.images)
+        metadata = {name:[self.meta.item(i,j).text() for j in (1,2,3)]+[checked(self.meta.item(i,4))]
+                    for i,name in enumerate(names)}
+        channels = [[self.channels.item(i,j).text() for j in range(3)]+[
+            self.channels.cellWidget(i,3).property("rgb"),checked(self.channels.item(i,4))]
+            for i in range(self.channels.rowCount())]
+        header = self.channels.verticalHeader()
+        stat = None
+        if self.stat_source.currentIndex():
+            stat = dict(file=str(Path(self.stat_file.text().strip()).resolve()),column=self.stat_column.currentText())
+        kind = "demo" if self.source is None else "arrays" if isinstance(self.source,Mapping) else "files"
+        return dict(schema="FigurePanelBuilder/1", source_type=kind,
+                    source=str(Path(self.source).resolve()) if kind=="files" else "",
+                    axes=self.active_input[0],projection=PROJECTIONS[self.active_input[1]],
+                    recursive=self.recursive.isChecked(),fingerprints=fingerprints(self.base),
+                    metadata=metadata,channels=channels,statistic=stat,
+                    channel_order=[header.logicalIndex(i) for i in range(header.count())],
+                    mode=self.mode.currentIndex(),manual=[name for i,name in enumerate(names)
+                        if checked(self.picks.item(i,0))],overrides=dict(self.overrides),
+                    orientations=dict(self.orientations),order=list(self.order),captions=dict(self.captions),
+                    options=self.options,assignments=dict(self.assignments),headings=dict(self.headings),
+                    calibration=dict(self.calibration),pixel=self.pixel.text(),length=self.length.text(),
+                    destination=self.destination.text(),scale=self.scale_box.currentIndex(),
+                    formats={key:box.isChecked() for key,box in self.formats.items()},
+                    step=self.pages.currentIndex(),group=self.target_group(),inspect=self.inspect.isChecked())
+
+    def save_project(self):
+        if self.job or self.result is None or self.debounce.isActive():
+            self.error("Wait for a valid preview before saving a project.")
+            return
+        name = W.QFileDialog.getSaveFileName(self,"Save project","figure-project.fpb.json",FILTER)[0]
+        if not name:
+            return
+        path = Path(name if name.lower().endswith(".fpb.json") else name+".fpb.json")
+        self.start(partial(save_project_file,path,self.project_state()),self.project_saved,"Saving project…")
+
+    def project_saved(self,path):
+        self.status.setText(f"Project saved in {path}")
+
+    def open_project(self):
+        if self.job:
+            self.error("Wait for the current step to finish.")
+            return
+        name = W.QFileDialog.getOpenFileName(self,"Open project","",FILTER)[0]
+        if not name:
+            return
+        try:
+            state = read_project(Path(name))
+            source = self.source
+            if state["source_type"]=="files":
+                source = Path(state["source"])
+                if not source.exists():
+                    if source.suffix.lower() in (".tiff",".tif"):
+                        replacement = W.QFileDialog.getOpenFileName(self,"Locate original TIFF","","TIFF (*.tif *.tiff)")[0]
+                    else:
+                        replacement = W.QFileDialog.getExistingDirectory(self,"Locate original image folder")
+                    if not replacement:
+                        return
+                    source = Path(replacement)
+                if state["statistic"] and not Path(state["statistic"]["file"]).exists():
+                    replacement = W.QFileDialog.getOpenFileName(self,"Locate original CSV","","CSV (*.csv)")[0]
+                    if not replacement:
+                        return
+                    state["statistic"]["file"] = replacement
+            self.start(partial(load_project_file,state,source),partial(self.restore_project,state),
+                       "Checking project sources…")
+        except Exception as exc:
+            self.error(exc)
+
+    def restore_project(self,state,loaded):
+        source,result = loaded
+        self.updating = True
+        try:
+            self.axes.setCurrentText(state["axes"])
+            self.projection.setCurrentIndex(PROJECTIONS.index(state["projection"]))
+            self.recursive.setChecked(state["recursive"])
+            self.loaded(source,False,result,restore=True)
+            self.apply_controls(state)
+            self.go(state["step"])
+        finally:
+            self.updating = False
+        self.changed()
+
+    def apply_controls(self,state,reset_ranges=False):
+        def set_checked(item,on):
+            item.setCheckState(Qt.Checked if on else Qt.Unchecked)
+        for i,name in enumerate(self.base.images):
+            values = state["metadata"][name]
+            for j,v in enumerate(values[:3],1):
+                self.meta.item(i,j).setText(v)
+            set_checked(self.meta.item(i,4),values[3])
+            set_checked(self.picks.item(i,0),name in state["manual"])
+        self.update_counts()
+        header = self.channels.verticalHeader()
+        for position,j in enumerate(state["channel_order"]):
+            header.moveSection(header.visualIndex(j),position)
+            channel = state["channels"][j]
+            for k in range(1 if reset_ranges else 3):
+                self.channels.item(j,k).setText(channel[k])
+            self.color(j,channel[3])
+            set_checked(self.channels.item(j,4),channel[4])
+        self.update_arrows()
+        self.mode.setCurrentIndex(state["mode"])
+        for key in ("order","overrides","orientations","captions","assignments","headings","calibration"):
+            setattr(self,key,state[key])
+        stat = state["statistic"]
+        if stat:
+            self.stat_source.setCurrentIndex(1)
+            self.stat_file.setText(stat["file"])
+            self.stat_column.setCurrentText(stat["column"])
+        options = state["options"]
+        self.merge.setChecked(options["merge"])
+        self.show_bar.setChecked(options["scale_bar_um"] is not None)
+        self.pixel.setText(state["pixel"])
+        self.length.setText(state["length"])
+        self.width_px.setValue(options["panel_width"])
+        self.gap.setValue(options["gap"])
+        self.dpi.setValue(options["dpi"])
+        design = options["design"]
+        self.bar_corner.setCurrentText(design["bar_corner"])
+        for key,field in self.fields.items():
+            value = design[key]
+            if isinstance(field,W.QCheckBox):
+                field.setChecked(value)
+            elif isinstance(field,W.QSpinBox):
+                field.setValue(value)
+            elif isinstance(field,W.QComboBox):
+                field.setCurrentText(value)
+            else:
+                field.setText(value)
+        self.destination.setText(state["destination"])
+        self.scale_box.setCurrentIndex(state["scale"])
+        for key,value in state["formats"].items():
+            self.formats[key].setChecked(value)
+        self.inspect.setChecked(state["inspect"])
+        groups = list(dict.fromkeys(state["metadata"][name][0].strip() for name in self.included_names()))
+        self.setup_groups(groups)
+        if state["group"] in groups:
+            self.tabs.setCurrentIndex(groups.index(state["group"]))
