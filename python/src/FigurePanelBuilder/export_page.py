@@ -127,9 +127,12 @@ class ExportPage:
         if self.formats["panels"].isChecked():
             items.append("Full-resolution PNG and TIFF panels")
         if self.formats["records"].isChecked():
-            items.append("Measurements, selection, group scores and methods")
+            items.append("Measurements, selection and methods" if self.grid_groups else
+                         "Measurements, selection, group scores and methods")
         if any(self.formats[key].isChecked() for key in ("all_png","all_tiff")):
             items.append(f"All {len(self.result.images)} included images")
+        self.formats["records"].setText("Manifest, selection and methods" if self.grid_groups else
+                                        "Quantification, manifest and methods")
         self.files.setText("\n".join(items) if formats else "Choose at least one figure format.")
 
     def stop_export(self):
@@ -180,7 +183,7 @@ class ExportPage:
             pair = self.calibration_pair(name)
             if pair:
                 calibration[name] = pair
-        chart = chart_image(self.result) if choices["records"] else None
+        chart = chart_image(self.result) if choices["records"] and not self.grid_groups else None
         self.cancelling = Event()
         self.open_output.setEnabled(False)
         self.cancel_export.setEnabled(True)

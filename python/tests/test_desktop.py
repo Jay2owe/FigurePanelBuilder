@@ -112,6 +112,9 @@ def test_preview_follows_real_clicks(app):
         assert all(n.startswith("Treated") for n in w.cards.names)
         assert 'Control_S2' in w.result.selected
         assert len(w.plot.points)==12
+        profile = w.grid.cellWidget(0,0)
+        assert profile.isVisible() and profile.name==w.cards.names[0]
+        assert profile.cards.scores["Signal"][profile.name]==w.cards.scores["Signal"][profile.name]
         QTest.mouseClick(w.steps[3], Qt.LeftButton)
         views.append(pixels())
         click_row(w.rows, 1)
@@ -495,6 +498,8 @@ def test_editors_drag_cancel_and_save(app,tmp_path):
         dialog = w.dialogs["Annotations"]
         dialog.show()
         ready(w)
+        if os.environ.get("FPB_CAPTURE"):
+            assert dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/(dialog.title+".png")))
         canvas = dialog.canvas
         app.processEvents()
         def point(key,handle=False):
@@ -518,6 +523,8 @@ def test_editors_drag_cancel_and_save(app,tmp_path):
         dialog = w.dialogs["External labels"]
         dialog.show()
         ready(w)
+        if os.environ.get("FPB_CAPTURE"):
+            assert dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/(dialog.title+".png")))
         canvas = dialog.canvas
         QTest.mouseClick(canvas,Qt.LeftButton,pos=point(("channel","Nuclei")))
         dialog.text.selectAll()
@@ -536,10 +543,88 @@ def test_editors_drag_cancel_and_save(app,tmp_path):
         spacing = w.dialogs["Spacing"]
         spacing.show()
         ready(w)
+        if os.environ.get("FPB_CAPTURE"):
+            assert spacing.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"Spacing.png"))
         old = w.gap.value()
         w.gap.setValue(old+10)
         spacing.reject()
         ready(w)
         assert w.gap.value()==old
+    finally:
+        w.close()
+
+
+def test_quick_grid_balances_rows_and_restores_labels(app,tmp_path):
+    w = fpb.launch()
+    try:
+        ready(w)
+        original = w.result.selected.copy()
+        w.channels.item(0,1).setText("7")
+        ready(w)
+        w.quick_grid()
+        ready(w)
+        assert w.pages.currentIndex()==3 and w.width_px.value()==180
+        boxes = [box for name,box in w.preview.areas]
+        assert len(boxes)==6
+        assert boxes[0][1]==boxes[1][1]==boxes[2][1]<boxes[3][1]
+        assert boxes[0][2]<boxes[1][0] and boxes[1][2]<boxes[2][0]
+        assert w.result.measurements.group.nunique()==6
+        assert w.result.ranges["Nuclei"][0]!=7
+        w.next.click()
+        ready(w)
+        w.destination.setText(str(tmp_path/"quick"))
+        w.next.click()
+        ready(w)
+        support = tmp_path/"quick"/"Supporting files"
+        assert (support/"selection.csv").exists(),w.status.text()
+        assert not (support/"group_quantification.csv").exists()
+        w.back.click()
+        ready(w)
+        w.back.click()
+        ready(w)
+        assert w.pages.currentIndex()==1
+        assert w.result.measurements.group.nunique()==2
+        assert w.result.selected==original and w.result.ranges["Nuclei"][0]==7
+    finally:
+        w.close()
+
+
+def test_suggested_subject_starts_on_first_section(app):
+    images = {"C_M1_"+str(k):np.full((80,90),v,np.uint16)
+              for k,v in enumerate((15,40,50),1)}
+    w = fpb.launch(images)
+    try:
+        ready(w)
+        assert w.proposals==["C_M1_1"]
+        w.steps[2].click()
+        ready(w)
+        assert w.result.selected==["C_M1_1"]
+        w.select_field("C_M1_3")
+        ready(w)
+        assert w.result.selected==["C_M1_3"]
+        w.reset_choices()
+        ready(w)
+        assert w.result.selected==["C_M1_1"]
+    finally:
+        w.close()
+
+
+def test_manual_thumbnail_changes_current_picks(app):
+    from PySide6.QtTest import QTest
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        w.mode.setCurrentIndex(2)
+        ready(w)
+        for count in (3,2):
+            point = w.grid.visualItemRect(w.grid.item(1,0)).center()
+            point.setX(w.grid.columnViewportPosition(1)+w.grid.columnWidth(1)//2)
+            QTest.mouseClick(w.grid.viewport(),Qt.LeftButton,pos=point)
+            ready(w)
+            assert w.current_picks.count()==count
+            assert ("Control_S2" in w.result.selected)==(count==3)
+            assert w.grid.cellWidget(1,1).selected==(count==3)
     finally:
         w.close()

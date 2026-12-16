@@ -41,6 +41,15 @@ def save_records(root, result, records, chart):
     manifest = pd.DataFrame(records)
     manifest.to_csv(root/"manifest.csv",index=False)
     manifest.to_csv(support/"manifest.csv",index=False)
+    if result.settings.get("quick_grid"):
+        data = result.measurements.drop_duplicates("image")
+        data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)
+        (support/"methods.txt").write_text(
+            f"FigurePanelBuilder {result.settings['version']} Quick grid included every enabled image. "
+            "Numbers identify images in source order. No group comparison or representative "
+            "selection was performed. Shared channel limits used the 0.1 and 99.9 percentiles "
+            "of included images. Exported panels contain display-adjusted RGB values.\n",encoding="utf8")
+        return
     table = quantification(result)
     table.to_csv(support/"group_quantification.csv",index=False)
     chart.save(support/"group_quantification.png")

@@ -1,84 +1,109 @@
-# FigurePanelBuilder desktop
+# Build a figure in the Python desktop app
 
-Build a figure in five steps without opening Fiji or writing a script. [Install FigurePanelBuilder](https://pypi.org/project/FigurePanelBuilder/) with Python 3.10 or later. Use version 0.4.0 or later for the interactive previews shown here.
+Use the five screens below to make a figure from the six practice images, then repeat the steps with your own TIFFs. For the Java plugin, follow the [Fiji guide](FIJI.md). For scripts, see the [Python API](Python.md).
 
-## Open the app
+## Open the editor
 
-In a terminal, run the following commands.
+Install [FigurePanelBuilder](https://pypi.org/project/FigurePanelBuilder/) with Python 3.10 or later. Run these commands in a terminal.
 
 ```bash
 python -m pip install --upgrade FigurePanelBuilder
 python -m FigurePanelBuilder
 ```
 
-The app opens with six synthetic images. You can practise the entire workflow with these images. Nothing is written until you choose to save.
+The editor opens with two groups of three synthetic images. **Use demo** reloads them. To practise with the current example, leave the inputs unchanged and select **Next: Channels**.
 
-## 1. Open images and check the metadata
+## 1. Choose images and assign labels
 
-Select **Control_S1**, then **Treated_S2** in the table. The left side shows one image at a time with its channels combined. The image menu above the preview also switches fields. Browsing leaves the export selection unchanged.
+![The Images screen shows which files are included and their group, subject and section](desktop-images.png)
 
-Choose **Open TIFF** for one file or **Open folder** for all TIFFs in a directory. Each image needs the same channels in the same order. Double-click a group or subject to edit it. Assign sections from the same subject the same subject name.
+- Choose **Open TIFF** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. Each image must have the same channels in the same order. Separate series in one TIFF appear as separate entries.
+- Tick **Inspect images** and select a row to view its merged channels. Clear the checkbox to return to the full table.
+- **Group** identifies the condition. Give several sections from one individual the same **Subject**. Use **Section** to distinguish them. Double-click a cell to correct it. To change several rows, select them and use **Bulk edit**.
+- For names such as `Control_S1_02.tif`, split on `_` and assign **Group**, **Subject**, **Section** in order. **Subfolder** uses the enclosing folder as the group. For irregular names use **Advanced…** or **Import CSV**.
+- **Export CSV** gives you a template. Keep one row for every file including the extension, subfolder and series suffix where shown. The required columns are `File` (or `image`), `Group` and `Subject`. Optional columns are `Section` and `Use` (`yes` or `no`).
 
-While images load, **First image · temporary contrast** uses the first field alone. Wait for the shared ranges before comparing brightness. The editor uses smaller images for browsing. Measurements use the original projected pixels, and export renders from those pixels again.
+For a stack without axis labels, choose **ZYX** if the planes are depth slices or **CYX** if they are channels, then choose **Reload**. X and Y are the image dimensions.
 
-![Merged field beside its metadata](desktop-images.png)
+**Quick grid** takes every ticked image straight to Layout. The demo makes two rows of three image groups. Each group has its own channel panels and merge. **Back** returns to Channels and restores the original grouping. Use the full workflow for representative selection and group comparisons.
 
-- **Import metadata CSV** accepts columns named `image`, `group` and `subject`. Include every filename with its extension exactly once.
-- **Axes** identifies channel (C), depth (Z), height (Y) and width (X). For a grayscale depth stack, choose ZYX. Choose CYX if each plane is a different channel.
-- **Depth** sets the projection. Maximum keeps the brightest value through the stack. Mean averages the values. Sum adds them.
-- Choose **Reload with these settings** after changing axes or projection. This recalculates the ranges. Set your display options afterwards.
+## 2. Choose channels and colours
 
-## 2. Set shared channel colours and contrast
+![The Channels screen shows the order, names, colours and projection controls](desktop-channels.png)
 
-Click **Nuclei** or **Signal**. Every thumbnail now shows that channel at the same display limits. Drag **Low** or **High** to adjust the whole set. Double-click a value for an exact limit. Click the colour swatch to change the tint. Click a thumbnail to return to its merged image in **Images**.
+Leave **Nuclei** and **Signal** enabled for the demo. Choose a palette colour or click a swatch to set a custom tint. The arrows move the channel in the figure. **Include merged column** adds the combined image.
 
-**Include merged column** adds a composite to the layout and export. You can still inspect the merged fields when the box is clear.
+For depth stacks, **Maximum projection** keeps the brightest pixel at each position. **Mean** averages the slices, **Sum** adds them and **First slice** uses only the first plane. Select **Apply projection** to recalculate the measurements and display limits.
 
-![Channel names, display limits and colour swatches](desktop-channels.png)
+**Guiding statistic** controls the suggested selection. The default averages the brightest 1% of pixels per image and channel. To use your own values, select **Numeric CSV column**, choose a file with a `File`, `Filename` or `image` column matching the source names, and choose a numeric column. Supply one value per included image. The same imported value guides each channel.
 
-In the demo, change the Signal high limit from 1039 to 750. The Signal thumbnails brighten together. Use **Reset to cohort ranges** to restore the pooled 0.1 and 99.9 percentiles. Changing the limits leaves measured intensities unchanged.
+## 3. Compare sections and choose the images to show
 
-## 3. Choose images
+![The chooser shows histograms, group scores, section thumbnails and current picks](desktop-selection.png)
 
-Click a thumbnail to add or remove it. The mode changes to **Manual**. Teal cards marked **Selected** will be exported. The orange border marks the focused field. Filter by group above the thumbnails to inspect one group without changing the selection in other groups.
+1. Select **Control**, then click the second row of images. **Current picks** changes to S2 for Control. Switch to **Treated** to compare the other three images. Each tab replaces the centre grid. The right column keeps your choices from both groups.
+2. Click **Signal** above its histogram to compare just that channel in **Current picks**. Adjust **Min** and **Max** to change display contrast across all groups. Measurements stay the same. **Auto** uses the 0.1 and 99.9 percentiles of included pixels.
+3. Use the curved arrows to turn an image or the straight arrows to flip it. **Reset** restores its original orientation. Edits apply to every channel of that image.
+4. Select **Use suggestions** to restore one suggested image per group. The demo selects Control S1 and Treated S2.
 
-- **All images** keeps every section.
-- **Representative** chooses one section per group. The ranking uses each channel's brightest 1% mean and averages sections within subjects first. [Read the selection rule](Python.md#methods-and-presets).
-- **Manual** lets you tick the rows you want to include.
+**One per group** replaces that group's pick. **Manual** lets you add or remove individual sections. **All images** includes every ticked source. Open **Measurements** to see the values behind the suggestions.
 
-![Selected demo sections and measurements in channel order](desktop-selection.png)
+### Read the comparison
 
-The demo selects Control_S1 and Treated_S2. Compare the selected fields with the other candidates. The displayed measurements come from projected pixels before contrast adjustment.
+Each dot represents a section. Zero is the channel average across all included sections. A score of +1 is one sample standard deviation above that average. A horizontal line marks each group's mean score. The small profile in each row compares that section across channels with the other sections in its group.
 
-## 4. Arrange and annotate the figure
+The suggestion averages each subject's sections first. It ranks subjects by distance from their group mean, dividing each channel's distance by its range across subjects and adding the distances. The editor initially chooses the first section of the highest-ranked subject. You can choose a different section by clicking it.
 
-Click a row in the preview or table. The teal outline shows which row will move. Double-click a **Row label** to edit the annotation without changing the source filename. Choose **Move up** or **Move down** to reorder the selected rows. Adjust the panel width and gap in pixels. Use **Zoom** for close inspection and drag the preview to pan.
+## 4. Arrange groups, label panels and calibrate scale bars
 
-![Row labels, spacing and scale bar controls beside the figure](desktop-layout.png)
+![The complete figure changes as you adjust group rows and labels](desktop-layout.png)
 
-Turn on **Draw scale bars** only if all displayed images have the same known horizontal pixel size. Enter micrometres per original pixel and the bar length in micrometres. The synthetic calibration of 0.5 µm per pixel is cleared when you open your own images. For different calibrations across rows, use the [Python interface](Python.md#parameters).
+Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Zoom in to check detail and drag the figure to pan.
 
-## 5. Export
+### Adjust spacing
 
-The final preview removes the editing outline. Check the order, labels and bars, then choose **Browse** to select a parent folder. Edit the proposed new directory if it already exists. Set the print resolution and choose **Export figure**. **Open exported folder** takes you to the saved files.
+![Spacing controls for rows, groups, outer margin and adjacent channels](desktop-spacing.png)
 
-![Export controls and final preview](desktop-export.png)
+**Inner gap** separates channels within an image. **Column gap** separates groups. **Margin** adds whitespace around the figure. **Cancel** restores your previous settings.
 
-| Output | Use |
+### Edit the text around the panels
+
+![Click a heading, channel or row label in the external label editor](desktop-labels.png)
+
+Choose **External labels…**, click a label in the preview and edit **Text**. Drag a channel or row label to change its distance from the image. Drag the yellow handle to resize it. You can rotate the column and row text independently. Changing a display label leaves the measurement column names intact.
+
+### Add annotations and scale bars
+
+![A channel name and calibrated scale bar with yellow drag handles](desktop-annotations.png)
+
+For the demo, choose **Annotations…** and set **Panel label** to **Channel name**. Drag the label or scale bar into a corner. Untick **Snap dragged objects to corners** for free placement. For custom labels, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. Choose **OK** to keep the changes.
+
+The demo uses 0.5 µm per pixel. For your own files check the microscope calibration. **Calibration…** accepts width and height in micrometres per pixel before rotation. Blank cells use the shared pixel size or, if that is blank, embedded calibration. A quarter-turn swaps the horizontal and vertical sizes. Leave the scale bar off if the pixel size is unknown.
+
+## 5. Export the figure or save measurements
+
+![Choose formats, scale, supporting files and whole-project outputs](desktop-export.png)
+
+Choose **Browse** and enter a new output folder. Select the formats you need, then **Build figure**. Use **Cancel export** to stop or **Open folder** after completion. Existing folders are protected. For just the data, choose **Save measurements only…**. The demo produces 12 measurement rows, two selected images and six panels with the merge enabled.
+
+**Export scale** multiplies the pixel dimensions. At 2× the figure has twice the width and height. **Resolution** sets the printed size at that pixel count. Neither changes the measured intensity values.
+
+| To do this | Choose or open |
 | --- | --- |
-| `figure.png` | Review the complete annotated figure. |
-| `figure.svg` | Edit labels and scale bars alongside embedded raster panels. |
-| `panels/` | Reuse the individual display-scaled RGB TIFFs without annotations. |
-| `manifest.csv` | Match panel positions and labels to source images. |
-| `measurements.csv` | Inspect all images, including unselected sections. |
-| `settings.json` | Check channel limits, calibration, layout and selected names. |
+| Review the assembled figure | PNG or TIFF |
+| Edit text and scale bars alongside embedded images | SVG |
+| Reuse individual display-adjusted panels | **Individual panels** writes PNGs in `Supporting files/panels` and TIFFs in `panels` |
+| Check selections and group scores | `Supporting files/selection.csv`, `group_quantification.csv` and `group_quantification.png` in the same folder. Quick grid omits group comparisons. |
+| Trace sources and settings | `manifest.csv`, `measurements.csv`, `settings.json` and `Supporting files/methods.txt` |
+| Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
 
-Use **Save measurements only…** if you only need the table. The demo produces 12 measurement rows and, with representative selection and a merge, six exported panels.
+Keep the original scans for quantitative work. Display-adjusted exports use the chosen contrast limits and colours.
 
-## If the preview does not update
+## Save and resume a project
 
-Check the message at the bottom. The high limit must exceed the low limit. Manual selection needs at least one row. Use a shorter bar if it does not fit. The desktop app accepts TIFFs and in-memory arrays. Use the [Fiji plugin](FIJI.md) for microscope containers and Fiji project files.
+Choose **Save project…** and give the project a new name. **Open project…** restores the channels, selections, orientations, layout and export settings. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
 
+Python projects use `.fpb.json`. Open Fiji's `.fpb.xml` projects in the [Fiji plugin](FIJI.md).
 
 ## Linux desktop requirements
 

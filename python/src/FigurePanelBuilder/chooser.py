@@ -426,6 +426,7 @@ class ChoicePage:
 
     def populate_choices(self, result, options, cards):
         self.cards = cards
+        self.displayed_page = 2
         self.result,self.options = result,options
         self.plot.populate(result,cards)
         records = sections(result.measurements)
@@ -484,6 +485,9 @@ class ChoicePage:
                 item.setToolTip(name+"\n"+"\n".join(f"{key}: {values[name]:.3f} SD" for key,values in self.cards.scores.items()))
                 item.setBackground(QColor("#cae8e7" if selected else "#f5f7fa"))
                 grid.setItem(row,0,item)
+                suggested = any(records.loc[n].group==rec.group and records.loc[n].subject==rec.subject
+                                for n in self.proposals)
+                grid.setCellWidget(row,0,SectionCell(title,name,self.cards,selected,suggested))
                 for col,image in enumerate(self.cards.panels[name],1):
                     panel = Tile(pixmap(image),selected)
                     grid.setCellWidget(row,col,panel)
@@ -548,4 +552,45 @@ class Tile(W.QWidget):
         rect.moveCenter(self.rect().center())
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawPixmap(rect,self.image)
+        p.end()
+
+
+class SectionCell(W.QWidget):
+    """A section's channel profile against the other sections in its group."""
+    def __init__(self,title,name,cards,selected,suggested):
+        super().__init__()
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+        self.title,self.name,self.cards = title,name,cards
+        self.selected,self.suggested = selected,suggested
+        self.span = max(1.,*(abs(v) for c in cards.scores.values() for v in c.values()))*1.12
+
+    def paintEvent(self,event):
+        from PySide6.QtCore import QPointF
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(),QColor("#cae8e7" if self.selected else "#f5f7fa"))
+        p.setPen(QColor("#183047"))
+        fm = p.fontMetrics()
+        for i,line in enumerate(self.title.splitlines()[:2]):
+            p.drawText(4,18+18*i,fm.elidedText(line,Qt.ElideMiddle,self.width()-8))
+        status = "Selected" if self.selected else "Suggested" if self.suggested else ""
+        p.drawText(4,self.height()-6,status)
+        channels = list(self.cards.scores.values())
+        if len(channels)<=8:
+            top,bottom = 42,self.height()-26
+            center = (top+bottom)/2
+            p.setPen(QColor("#848a90"))
+            p.drawLine(7,int(center),self.width()-7,int(center))
+            for name in [n for n in self.cards.names if n!=self.name]+[self.name]:
+                active = name==self.name
+                color = ("#d55e00" if self.selected else "#2683bc" if self.suggested else "#262a2f")
+                p.setPen(QPen(QColor(color) if active else QColor(72,76,82,55),2 if active else 1))
+                points = []
+                for i,score in enumerate(channels):
+                    x = self.width()/2 if len(channels)==1 else 10+i*(self.width()-20)/(len(channels)-1)
+                    points.append(QPointF(x,center-score[name]/self.span*(bottom-top)/2))
+                for a,b in zip(points,points[1:]):
+                    p.drawLine(a,b)
+                for point in points:
+                    p.drawEllipse(point,2,2)
         p.end()

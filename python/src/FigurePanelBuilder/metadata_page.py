@@ -333,5 +333,64 @@ class MetadataPage:
         if not self.base or not self.included_names():
             self.error("Choose at least one source image first.")
             return
+        if self.job:
+            self.error("Wait for the current step to finish.")
+            return
+        if self.active_input!=(self.axes.currentText(),self.projection.currentIndex()):
+            self.error("Apply the projection or reload the source first.")
+            return
+        from .chooser import pooled
+        images = {name:self.base.images[name] for name in self.included_names()}
+        self.debounce.stop()
+        self.start(lambda:[pooled(images,j)[-2:] for j in range(len(self.base.ranges))],
+                   self.make_grid,"Computing shared limits for the included images…")
+
+    def make_grid(self,ranges):
+        from math import ceil, sqrt
+        names = self.included_names()
+        self.grid_previous = dict(mode=self.mode.currentIndex(),width=self.width_px.value(),
+                                  length=self.length.text(),assignments=self.assignments.copy(),
+                                  overrides=self.overrides.copy(),
+                                  checked=[self.picks.item(i,0).checkState()==Qt.Checked
+                                           for i in range(self.picks.rowCount())])
+        self.grid_previous["ranges"] = [[self.channels.item(i,j).text() for j in (1,2)]
+                                        for i in range(len(ranges))]
+        for i,pair in enumerate(ranges):
+            for j,v in enumerate(pair,1):
+                self.channels.item(i,j).setText(str(v))
+        self.grid_groups = {}
+        per_row = ceil(sqrt(len(names)))
+        for i,name in enumerate(names):
+            file,_,series = name.partition("#series=")
+            label = f"{i+1:03} {image_stem(file)}"
+            if series:
+                label += f" — Series {series}"
+            self.grid_groups[name] = label
+            self.assignments[label] = i//per_row+1
         self.mode.setCurrentIndex(0)
+        self.width_px.setValue(180)
+        if self.show_bar.isChecked():
+            sizes = [self.calibration_pair(n) for n in names]
+            if all(sizes) and all(50<=size[0]*self.view_planes[n].shape[2]*.8
+                                   for n,size in zip(names,sizes)):
+                self.length.setText("50")
+        self.changed()
         self.go(3)
+
+    def exit_grid(self):
+        state = self.grid_previous
+        self.grid_groups = {}
+        self.grid_previous = None
+        if not state:
+            return
+        self.mode.setCurrentIndex(state["mode"])
+        self.width_px.setValue(state["width"])
+        self.length.setText(state["length"])
+        self.assignments = state["assignments"]
+        self.overrides = state["overrides"]
+        for i,pair in enumerate(state.get("ranges",[])):
+            for j,text in enumerate(pair,1):
+                self.channels.item(i,j).setText(text)
+        for i,checked in enumerate(state["checked"]):
+            self.picks.item(i,0).setCheckState(Qt.Checked if checked else Qt.Unchecked)
+        self.changed()

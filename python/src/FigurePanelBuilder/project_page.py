@@ -34,6 +34,7 @@ class Projects:
                     embedded=self.base.settings.get("embedded_pixel_sizes_um",{}),
                     metadata=metadata,channels=channels,statistic=stat,
                     channel_order=[header.logicalIndex(i) for i in range(header.count())],
+                    grid_groups=self.grid_groups.copy(),grid_previous=self.grid_previous,
                     mode=self.mode.currentIndex(),manual=[name for i,name in enumerate(names)
                         if checked(self.picks.item(i,0))],overrides=dict(self.overrides),
                     orientations=dict(self.orientations),order=list(self.order),captions=dict(self.captions),
@@ -119,6 +120,8 @@ class Projects:
             self.color(j,channel[3])
             set_checked(self.channels.item(j,4),channel[4])
         self.update_arrows()
+        self.grid_groups = state.get('grid_groups',{})
+        self.grid_previous = state.get('grid_previous')
         self.mode.setCurrentIndex(state["mode"])
         for key in ("order","overrides","orientations","captions","assignments","headings","calibration"):
             setattr(self,key,state[key])

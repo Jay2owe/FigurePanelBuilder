@@ -296,6 +296,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def go(self, index):
         index = min(4,max(0,index))
         self.export_request = None
+        if getattr(self,"grid_groups",None) and index<3:
+            if index==2:
+                index = 1
+            self.exit_grid()
         self.pages.setCurrentIndex(index)
         self.inspect.setVisible(index in (0,1))
         self.reflow()
@@ -423,6 +427,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                     + [self.meta.item(i,4).checkState()==Qt.Checked]
                     for i in range(self.meta.rowCount())} if reload else {}
         self.rows.setRowCount(0)
+        self.grid_groups = {}
+        self.grid_previous = None
         self.source = source
         self.base = result
         self.orientations.clear()
@@ -631,6 +637,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 continue
             data.loc[data.image==name,"section"] = self.meta.item(i,3).text().strip()
             group,subject = [self.meta.item(i,j).text().strip() for j in (1,2)]
+            if self.grid_groups:
+                group = subject = self.grid_groups[name]
+                data.loc[data.image==name,"section"] = ""
             if not group or not subject:
                 raise ValueError("Enter a group and subject for each image.")
             data.loc[data.image==name, ["group","subject"]] = [group,subject]
@@ -666,7 +675,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         data["channel_index"] = data.channel.map({key:j+1 for j,key in enumerate(limits)})
         data["_source_order"] = data.image.map({name:i for i,name in enumerate(self.base.images)})
         data = data.sort_values(["_source_order","channel_index"]).drop(columns="_source_order")
-        guidance = self.guide_values(data)
+        guidance = data if self.grid_groups else self.guide_values(data)
         for i, name in enumerate(self.base.images):
             values = guidance.loc[guidance.image==name,"brightest_mean"]
             if self.stat_source.currentIndex():
@@ -676,7 +685,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             item.setToolTip(item.text())
         self.picks.horizontalHeaderItem(2).setText(self.stat_column.currentText() if self.stat_source.currentIndex() else "Brightest 1%")
         mode = ("all","representative","manual")[self.mode.currentIndex()]
-        self.proposals = _select(guidance,"representative")
+        self.proposals = []
+        if not self.grid_groups:
+            # Fiji ranks subjects, then highlights the first displayed section of each winner.
+            for winner in _select(guidance,"representative"):
+                rec = data.loc[data.image==winner].iloc[0]
+                rows = data[(data.group==rec.group)&(data.subject==rec.subject)]
+                self.proposals.append(rows.image.iloc[0])
         manual = mode=="manual"
         for i in range(self.picks.rowCount()):
             item = self.picks.item(i,0)
@@ -719,9 +734,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                        scale_bar_um=float(self.length.text()) if enabled else None,
                        row_labels={n:self.captions[n] for n in selected})
         settings = dict(self.base.settings,channels=list(limits),ranges=limits,selection=mode)
+        settings["quick_grid"] = bool(self.grid_groups)
         settings["orientations"] = {name:action for name,action in self.orientations.items() if name in included}
         settings["source_channels"] = [j+1 for j in active]
-        settings["guiding_statistic"] = self.stat_column.currentText() if self.stat_source.currentIndex() else "brightest_mean"
+        settings["guiding_statistic"] = self.stat_column.currentText() if self.stat_source.currentIndex() and not self.grid_groups else "brightest_mean"
         images = {n:a for n,a in self.view_planes.items() if n in included}
         return replace(self.base,images=images,measurements=data,selected=selected,ranges=limits,settings=settings),options
 
