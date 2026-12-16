@@ -128,6 +128,13 @@ def apply_fiji(state,result,root):
     metadata = state["metadata"]
     if set(metadata)!=set(names):
         raise ValueError("Project images differ from this folder. Relink the original source folder.")
+    quick = props["quickGrid"]=="true"
+    grid = {}
+    if quick:
+        grid = {e["image"].replace("\\","/"):e["group"] for e in entries(props,"pick")}
+        if set(grid)!={n for n in names if metadata[n][3]} or len(set(grid.values()))!=len(grid):
+            raise ValueError("The saved Quick grid does not identify each included image.")
+        metadata = {n:[grid[n],grid[n],"",True] if n in grid else row for n,row in metadata.items()}
     groups = list(dict.fromkeys(metadata[n][0] for n in names if metadata[n][3]))
     assignments = {group:i+1 for i,row in enumerate(panel.get("rows",[])) for group in row}
     ordered = [group for row in panel.get("rows",[]) for group in row]
@@ -168,7 +175,6 @@ def apply_fiji(state,result,root):
         ("png","png","true"),("tiff","tiff","true"),("svg","svg","true"),("records","records","true"),
         ("panels","panels","true"),("all_png","allPng","false"),("all_tiff","allTiff","false")]}
     output = props.get("export.folder","")
-    quick = props["quickGrid"]=="true"
     scale = int(props.get("export.scale",str(panel.get("scale",1))).rstrip("x"))
     length = panel.get("length",100.)
     sizes = {**result.settings["embedded_pixel_sizes_um"],**calibration}
@@ -177,7 +183,9 @@ def apply_fiji(state,result,root):
     state.update(mode=0 if quick else 1,manual=[],overrides=overrides,orientations=orientations,order=order,
                  captions=captions,calibration=calibration,pixel="",length=f"{length:g}",formats=formats,
                  destination=str(root/output) if output else "",scale=scale-1,inspect=False,
-                 assignments=assignments,headings=headings,group=groups[0] if groups else "",step=0,
+                 assignments=assignments,headings=headings,group=groups[0] if groups else "",step=3 if quick else 0,
+                 grid_groups=grid,grid_previous=dict(mode=1,width=260,length="100",assignments={},
+                    overrides={},checked=[]) if quick else None,
                  channels=channels,channel_order=channel_order,
                  options=dict(merge=not columns or "Merge" in columns,panel_width=panel.get("width",260),
                               dpi=int(props.get("export.dpi",panel.get("dpi",300))),gap=panel.get("gap",4),
@@ -258,7 +266,9 @@ def encode_panel(state,columns,groups):
         raise ValueError("Fiji uses one alignment for every group. Save different alignments as a Python project.")
     for name,label in state["captions"].items():
         if label!=name:
-            key = "|".join(v for v in [*state["metadata"][name][:3],name] if v)
+            group = state["grid_groups"].get(name)
+            row = [group,group,""] if group else state["metadata"][name][:3]
+            key = "|".join(v for v in [*row,name] if v)
             labels["ROW\x1f"+key] = label
     mapping(labels)
     number(d["snap"],"?")
@@ -272,8 +282,9 @@ def fiji_bytes(path,state):
     from uuid import uuid4
     if state["source_type"]!="files" or state["axes"]!="Auto":
         raise ValueError("Fiji projects require original image files with automatic axes. Save as a Python project.")
-    if state["mode"]!=1 or state["grid_groups"]:
-        raise ValueError("For Fiji interchange choose One per group. Save a Python project for other selections.")
+    grid = state["grid_groups"]
+    if state["mode"]!=1 and not grid:
+        raise ValueError("For Fiji interchange choose One per group or Quick grid. Save a Python project for other selections.")
     if state["projection"] not in ("max","first"):
         raise ValueError("Fiji supports maximum projection and first slice. Save as a Python project.")
     source = Path(state["source"])
@@ -288,7 +299,7 @@ def fiji_bytes(path,state):
     z = "Maximum projection" if state["projection"]=="max" else "First slice"
     stat = state["statistic"]
     props = dict(schema=1,root=relative(root,path.parent),revision=str(uuid4()),recursive=state["recursive"],
-                 z=z,savedZ=z,quickGrid=False,channelsDetected=len(state["channels"]),
+                 z=z,savedZ=z,quickGrid=bool(grid),channelsDetected=len(state["channels"]),
                  statistic="brightest_1pct",statisticCsv=relative(stat["file"],root) if stat else "",
                  statisticColumn=stat["column"] if stat else "")
     if stat:
@@ -311,6 +322,9 @@ def fiji_bytes(path,state):
                            seriesName="Series "+index if index else "",group=group,subject=subject,
                            section=section,included=included,reason="",sha256=checked[file]))
         if name in state["manual"] and included:
+            if grid:
+                group = subject = grid[name]
+                section = ""
             picks.append(dict(group=group,subject=subject,section=section,image=name,index=i))
         pair = state["calibration"].get(name)
         if not pair and state["pixel"].strip():
@@ -319,7 +333,7 @@ def fiji_bytes(path,state):
             calibrations.append(dict(image=name,width=pair[0],height=pair[1]))
     for name in state["order"]:
         if state["metadata"][name][3] and name in state["manual"]:
-            groups.append(state["metadata"][name][0])
+            groups.append(grid.get(name,state["metadata"][name][0]))
     add("image",images)
     add("pick",picks)
     add("calibration",calibrations)

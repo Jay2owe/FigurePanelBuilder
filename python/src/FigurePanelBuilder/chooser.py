@@ -1,12 +1,12 @@
 """Native group comparison, range controls and per-section selection."""
 from dataclasses import dataclass
 from functools import partial
-from math import isfinite, log1p
+from math import isfinite
 
 import numpy as np
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt, QRectF, Signal
-from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QIcon
 
 # Transform only the last two axes, keeping raw source planes and measurement IDs.
 TRANSFORMS = {
@@ -56,13 +56,13 @@ def pooled(images, j):
         if lo==hi:
             lo,hi = first,last
         occupied = np.arange(first,last+1)
-        bins = np.histogram(occupied, bins=128, range=(first,last), weights=counts[first:last+1])[0]
+        bins = np.histogram(occupied, bins=96, range=(first,last), weights=counts[first:last+1])[0]
         return bins, float(first), float(last), float(lo), float(hi)
     low = min(float(p.min()) for p in planes)
     high = max(float(p.max()) for p in planes)
     if low==high:
         low, high = min(low,0.), max(high,1.)
-    counts = sum(np.histogram(p,bins=128,range=(low,high))[0] for p in planes)
+    counts = sum(np.histogram(p,bins=96,range=(low,high))[0] for p in planes)
     flat = np.concatenate([p.ravel() for p in planes])
     lo, hi = np.percentile(flat,[.1,99.9],method="inverted_cdf",overwrite_input=True)
     if lo==hi:
@@ -178,22 +178,42 @@ class Plot(W.QWidget):
             self.picked.emit(point[0])
 
 
+class Picks(W.QListWidget):
+    def fit(self,count):
+        from PySide6.QtCore import QSize
+        width = max(90,self.width()-self.verticalScrollBar().sizeHint().width()-6)
+        columns = max(1,min(count,width//74))
+        side = min(226,width//columns)
+        self.setIconSize(QSize(side-10,side-10))
+        self.setGridSize(QSize(side,side+48))
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit(self.count())
+
+
 class Histogram(W.QWidget):
-    def __init__(self, bins, color):
+    def __init__(self,bins):
         super().__init__()
-        self.bins = [log1p(v) for v in bins]
-        self.color = QColor(color)
-        self.setMinimumHeight(44)
-        self.setToolTip("Pooled pixel counts on a logarithmic scale")
+        self.bins = bins
+        self.bounds = (0.,1.)
+        self.setMinimumHeight(63)
+        self.setToolTip("Pooled pixel counts. Blue shading marks the display range.")
 
     def paintEvent(self,event):
         p = QPainter(self)
-        p.fillRect(self.rect(),QColor("#102132"))
-        scale = self.height()/max(max(self.bins),1)
-        width = self.width()/len(self.bins)
+        w,h = self.width(),self.height()
+        p.fillRect(self.rect(),QColor("white"))
+        scale = (h-8)/max(max(self.bins),1)
         for i,count in enumerate(self.bins):
-            height = scale*count
-            p.fillRect(QRectF(i*width,self.height()-height,max(1.,width),height),self.color)
+            x = i*w//len(self.bins)
+            height = max(1,round(scale*count))
+            p.fillRect(x,h-4-height,max(1,(i+1)*w//len(self.bins)-x),height,QColor("#465465"))
+        lo,hi = [round(v*(w-1)) for v in self.bounds]
+        p.fillRect(lo,1,max(1,hi-lo),h-2,QColor(62,155,219,55))
+        p.setPen(QColor("#4d97c9"))
+        for x in (lo,hi):
+            p.drawLine(x,1,x,h-2)
         p.end()
 
 
@@ -211,7 +231,11 @@ class Rail(W.QFrame):
         title_button.clicked.connect(lambda: window.focus_pick(index))
         title_button.setToolTip("Show this channel for the current picks")
         box.addWidget(title_button)
-        box.addWidget(Histogram(bins,color))
+        swatch = QPixmap(14,14)
+        swatch.fill(QColor(color))
+        title_button.setIcon(QIcon(swatch))
+        self.histogram = Histogram(bins)
+        box.addWidget(self.histogram)
         self.precision = int(min(65535,max(1,self.upper-self.lower))) if self.upper.is_integer() and self.lower.is_integer() else 65535
         self.sliders = []
         self.edits = []
@@ -237,6 +261,8 @@ class Rail(W.QFrame):
         box.addLayout(line)
 
     def sync(self, bounds):
+        self.histogram.bounds = tuple(max(0.,min(1.,(v-self.lower)/(self.upper-self.lower))) for v in bounds)
+        self.histogram.update()
         for slider, edit, value in zip(self.sliders,self.edits,bounds):
             slider.blockSignals(True)
             slider.setValue(round((value-self.lower)/(self.upper-self.lower)*self.precision))
@@ -326,7 +352,7 @@ class ChoicePage:
         self.pick_view = combo(["Merge"])
         right.addLayout(row(W.QLabel("Current picks"),self.pick_view))
         self.pick_view.currentIndexChanged.connect(self.show_picks)
-        self.current_picks = W.QListWidget()
+        self.current_picks = Picks()
         self.current_picks.setViewMode(W.QListView.IconMode)
         self.current_picks.setResizeMode(W.QListView.Adjust)
         self.current_picks.setMovement(W.QListView.Static)
@@ -408,11 +434,8 @@ class ChoicePage:
     def show_picks(self, *_):
         if not self.cards or self.result is None:
             return
-        from PySide6.QtCore import QSize
-        from PySide6.QtGui import QIcon
         self.current_picks.clear()
-        self.current_picks.setIconSize(QSize(114,96))
-        self.current_picks.setGridSize(QSize(132,146))
+        self.current_picks.fit(len(self.result.selected))
         records = sections(self.result.measurements)
         for name in self.result.selected:
             rec = records.loc[name]
@@ -430,8 +453,11 @@ class ChoicePage:
         self.result,self.options = result,options
         self.plot.populate(result,cards)
         records = sections(result.measurements)
-        self.suggestions.setText("Suggested subjects   " + "  ·  ".join(
-            f"{records.loc[n].group} — {records.loc[n].subject}" for n in self.proposals))
+        suggestions = []
+        for group,subjects in self.shortlists.items():
+            others = " (next: " + ", ".join(subjects[1:]) + ")" if len(subjects)>1 else ""
+            suggestions.append(f"{group} — {subjects[0]}{others}")
+        self.suggestions.setText("Suggested subjects   " + "  ·  ".join(suggestions))
         signature = (tuple(result.images), tuple(result.ranges), tuple(self.channel_indexes),tuple(options['colors']))
         if signature != self.rail_signature:
             self.rail_signature = signature

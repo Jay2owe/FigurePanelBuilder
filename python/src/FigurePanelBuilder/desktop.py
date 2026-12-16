@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QCheckBox, QFileDialog, QColorDialog,
     QGraphicsView, QGraphicsScene, QSplitter, QAbstractItemView, QScrollArea,
 )
-from . import _analyze, demo, _select
+from . import _analyze, demo, _rank_subjects
 from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
 from .export_page import ExportPage
@@ -296,6 +296,29 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def go(self, index):
         index = min(4,max(0,index))
         self.export_request = None
+        current = self.pages.currentIndex()
+        if index>current and not self.updating:
+            try:
+                if self.base is None or self.load_failed:
+                    raise ValueError("Open images or use the demo before continuing.")
+                included = self.included_names()
+                if not included:
+                    raise ValueError("Tick at least one source in Images.")
+                if not self.grid_groups:
+                    for row,name in enumerate(self.base.images):
+                        if name in included and any(not self.meta.item(row,j).text().strip() for j in (1,2)):
+                            raise ValueError("Enter a group and subject for each image.")
+                if index>=2 and self.result is None:
+                    self.updating = True
+                    try:
+                        self.snapshot()
+                    finally:
+                        self.updating = False
+            except Exception as exc:
+                for i,step in enumerate(self.steps):
+                    step.setChecked(i==current)
+                self.error(exc)
+                return
         if getattr(self,"grid_groups",None) and index<3:
             if index==2:
                 index = 1
@@ -689,10 +712,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.proposals = []
         if not self.grid_groups:
             # Fiji ranks subjects, then highlights the first displayed section of each winner.
-            for winner in _select(guidance,"representative"):
-                rec = data.loc[data.image==winner].iloc[0]
-                rows = data[(data.group==rec.group)&(data.subject==rec.subject)]
-                self.proposals.append(rows.image.iloc[0])
+            self.shortlists = {}
+            for group, rows in guidance.groupby("group",sort=False):
+                ranked, _, _ = _rank_subjects(rows)
+                self.shortlists[group] = ranked[:3]
+                self.proposals.append(rows.loc[rows.subject==ranked[0],"image"].iloc[0])
         manual = mode=="manual"
         for i in range(self.picks.rowCount()):
             item = self.picks.item(i,0)

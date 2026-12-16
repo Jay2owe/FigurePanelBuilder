@@ -111,7 +111,7 @@ Keep the original scans for quantitative work. Display-adjusted exports use the 
 
 Choose **Save project…** and give the project a new name. **Open project…** restores the channels, selections, orientations, layout and export settings. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
 
-**Open project…** accepts Python `.fpb.json` and [Fiji](FIJI.md) `.fpb.xml` projects. Keep the source folder together with its original filenames. Save your edits under a new name. Choose **Fiji project** in the save dialog to continue in Fiji. Use original files, automatic axes, **One per group**, a Fiji palette and either maximum projection or the first slice. For manual selections, custom colours or in-memory data choose **FigurePanelBuilder project** to retain the Python settings.
+**Open project…** accepts Python `.fpb.json` and [Fiji](FIJI.md) `.fpb.xml` projects. Keep the source folder together with its original filenames. Save your edits under a new name. Choose **Fiji project** in the save dialog to continue in Fiji. Use original files, automatic axes, **One per group** or **Quick grid**, a Fiji palette and either maximum projection or the first slice. For manual selections, custom colours or in-memory data choose **FigurePanelBuilder project** to retain the Python settings.
 
 ## Linux desktop requirements
 

@@ -739,3 +739,72 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         assert np.array_equal(before,w.result.render(**w.options))
     finally:
         w.close()
+
+
+def test_invalid_edit_blocks_jump_then_recovers(app):
+    from PySide6.QtTest import QTest
+    w = fpb.launch()
+    try:
+        ready(w)
+        group = w.meta.item(0,1)
+        old = group.text()
+        group.setText("")
+        QTest.mouseClick(w.steps[3],Qt.LeftButton)
+        ready(w)
+        assert w.pages.currentIndex()==0 and w.steps[0].isChecked()
+        assert "group and subject" in w.status.text()
+        group.setText(old)
+        QTest.mouseClick(w.steps[1],Qt.LeftButton)
+        ready(w)
+        w.channels.item(0,2).setText("0")
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==1
+        w.channels.item(0,2).setText("60000")
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==2 and w.result is not None
+        assert "next:" in w.suggestions.text()
+        assert all(len(values)==3 for values in w.shortlists.values())
+        w.resize(1240,790)
+        app.processEvents()
+        picks = w.current_picks
+        assert picks.visualItemRect(picks.item(0)).top()==picks.visualItemRect(picks.item(1)).top()
+        rail = w.rails[0]
+        initial = rail.histogram.bounds
+        rail.sliders[1].setValue(rail.precision//2)
+        ready(w)
+        assert rail.histogram.bounds!=initial
+        assert abs(rail.histogram.bounds[1]-.5)<.01
+    finally:
+        w.close()
+
+
+def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    folder = tmp_path/"images"
+    folder.mkdir()
+    for i in range(4):
+        tifffile.imwrite(folder/f"G_S{i}.tif",np.arange(256,dtype=np.uint16).reshape(16,16)+i)
+    target = tmp_path/"grid.fpb.xml"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(target),"Fiji project (*.fpb.xml)"))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(target),""))
+    w = fpb.launch(folder)
+    try:
+        ready(w)
+        original = w.result.measurements.group.tolist()
+        w.quick_grid()
+        ready(w)
+        before = w.result.render(**w.options)
+        w.save_project_button.click()
+        ready(w)
+        assert target.exists(),w.status.text()
+        w.open_project_button.click()
+        ready(w)
+        assert w.pages.currentIndex()==3 and w.grid_groups,w.status.text()
+        assert np.array_equal(before,w.result.render(**w.options))
+        w.back.click()
+        ready(w)
+        assert w.pages.currentIndex()==1 and w.result.measurements.group.tolist()==original
+    finally:
+        w.close()

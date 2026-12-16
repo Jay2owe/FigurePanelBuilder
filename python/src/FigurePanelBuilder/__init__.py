@@ -123,6 +123,14 @@ def _metadata(names, metadata):
     return df.set_index("image").loc[names].reset_index()
 
 
+def _rank_subjects(rows):
+    """Rank channel means by summed range-normalised distance, breaking ties by subject."""
+    means = rows.groupby(["subject", "channel"]).brightest_mean.mean().unstack()
+    span = (means.max() - means.min()).replace(0, 1)
+    distance = ((means - means.mean()).abs() / span).sum(axis=1)
+    return distance.sort_values(kind="stable").index.tolist(), means, span
+
+
 def _select(data, selection):
     if selection == "all":
         return list(data.image.unique())
@@ -139,9 +147,8 @@ def _select(data, selection):
             if image not in set(rows.image):
                 raise ValueError(f"{image} is not in {group}")
         else:
-            means = rows.groupby(["subject", "channel"]).brightest_mean.mean().unstack()
-            span = (means.max() - means.min()).replace(0, 1)
-            subject = ((means - means.mean()).abs() / span).sum(axis=1).idxmin()
+            ranked, means, span = _rank_subjects(rows)
+            subject = ranked[0]
             sections = rows[rows.subject == subject].pivot(
                 index="image", columns="channel", values="brightest_mean")
             image = ((sections - means.loc[subject]).abs() / span).sum(axis=1).idxmin()
