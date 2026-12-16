@@ -20,6 +20,12 @@ import FigurePanelBuilder as fpb
 def app():
     instance = QApplication.instance() or QApplication(["tests"])
     instance.setStyle("Fusion")
+    if os.name == "nt":
+        from PySide6.QtGui import QFontDatabase, QFont, QFontMetrics
+        for file in ("segoeui.ttf", "segoeuib.ttf"):
+            QFontDatabase.addApplicationFont(str(Path(os.environ["WINDIR"])/"Fonts"/file))
+        instance.setFont(QFont("Segoe UI", 10))
+        assert QFontMetrics(instance.font()).inFont('W')
     yield instance
     for w in instance.topLevelWidgets():
         w.close()
@@ -38,6 +44,7 @@ def capture(w, page):
     if not os.environ.get("FPB_CAPTURE"):
         return
     w.steps[page].click()
+    ready(w)
     for width, height in [(1240,790),(895,615)]:
         w.resize(width,height)
         QApplication.processEvents()
@@ -45,6 +52,66 @@ def capture(w, page):
         name = Path(os.environ["FPB_CAPTURE"])/f"step{page+1}-{width}.png"
         assert w.grab().save(str(name))
     w.resize(1240,790)
+
+
+def test_preview_follows_real_clicks(app):
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QPointF
+
+    w = fpb.launch()
+
+    def pixels():
+        ready(w)
+        assert w.result is not None, w.status.text()
+        pixmap = w.preview.scene().items()[0].pixmap()
+        image = pixmap.toImage()
+        return bytes(image.constBits())
+
+    def click_row(widget, row):
+        QTest.mouseClick(widget.viewport(), Qt.LeftButton,
+                         pos=widget.visualItemRect(widget.item(row,0)).center())
+
+    def click_tile(index):
+        _, (x, y, r, b) = w.preview.areas[index]
+        center = w.preview.mapFromScene(QPointF((x+r)/2, (y+b)/2))
+        QTest.mouseClick(w.preview.viewport(), Qt.LeftButton, pos=center)
+
+    try:
+        views = [pixels()]
+        click_row(w.meta, 1)
+        assert pixels() != views[0]
+        QTest.mouseClick(w.steps[1], Qt.LeftButton)
+        views.append(pixels())
+        assert len(w.preview.areas) == 6
+        click_row(w.channels, 1)
+        assert pixels() != views[1]
+        before = pixels()
+        values = w.result.measurements.brightest_mean.copy()
+        w.sliders[1].setValue(w.sliders[1].value()-80)
+        assert pixels() != before
+        assert w.result.measurements.brightest_mean.equals(values)
+        click_tile(2)
+        pixels()
+        assert w.pages.currentIndex() == 0 and w.meta.currentRow() == 2
+        QTest.mouseClick(w.steps[2], Qt.LeftButton)
+        views.append(pixels())
+        click_tile(1)
+        assert pixels() != views[2]
+        assert 'Control_S2' in w.result.selected
+        w.group_filter.setCurrentIndex(2)
+        pixels()
+        assert len(w.preview.areas) == 3
+        assert all(n.startswith('Treated') for n, _ in w.preview.areas)
+        QTest.mouseClick(w.steps[3], Qt.LeftButton)
+        views.append(pixels())
+        click_row(w.rows, 1)
+        assert pixels() != views[3]
+        QTest.mouseClick(w.steps[4], Qt.LeftButton)
+        views.append(pixels())
+        assert len(set(views)) == 5
+        assert not w.preview.areas
+    finally:
+        w.close()
 
 
 def test_wizard(app,tmp_path):

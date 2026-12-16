@@ -5,16 +5,17 @@ from pathlib import Path
 from functools import partial
 from math import isfinite
 
-from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtCore import Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout,
-    QHeaderView, QLabel, QStackedWidget, QLineEdit, QComboBox, QSpinBox,
+    QHeaderView, QSlider, QLabel, QStackedWidget, QLineEdit, QComboBox, QSpinBox,
     QTableWidget, QTableWidgetItem, QCheckBox, QFileDialog, QColorDialog,
     QGraphicsView, QGraphicsScene, QSplitter, QAbstractItemView, QScrollArea,
 )
-from . import analyze, demo, _select, _metadata
+from . import _analyze, demo, _select, _metadata
 from .layout import PALETTE
+from .preview import Browser, first_look
 
 STEPS = ("Images", "Channels", "Choose images", "Layout", "Export")
 STYLE = """
@@ -91,6 +92,22 @@ def cell(value, editable=True):
 
 
 class Preview(QGraphicsView):
+    picked = Signal(str)
+    areas = ()
+
+    def mousePressEvent(self, event):
+        self.origin = event.position()
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        super().mouseReleaseEvent(event)
+        if event.button() == Qt.LeftButton and (event.position()-self.origin).manhattanLength() < 5:
+            pos = self.mapToScene(event.position().toPoint())
+            for name, (x, y, right, bottom) in self.areas:
+                if x <= pos.x() <= right and y <= pos.y() <= bottom:
+                    self.picked.emit(name)
+                    break
+
     def __init__(self):
         super().__init__()
         self.setScene(QGraphicsScene(self))
@@ -122,6 +139,8 @@ class Preview(QGraphicsView):
 
 
 class Window(QWidget):
+    reading = Signal(str, int, object)
+
     def __init__(self, source=None):
         super().__init__()
         self.setObjectName("window")
@@ -135,9 +154,13 @@ class Window(QWidget):
         self.updating = False
         self.load_failed = False
         self.pending = False
-        self.output_path = None
+        self.output_path = self.export_request = None
+        self.idle = QTimer(self)
+        self.idle.setInterval(45)
+        self.idle.timeout.connect(self.warm_next)
+        self.warming = None
         self.timer = QTimer(self)
-        self.timer.setInterval(45)
+        self.timer.setInterval(16)
         self.timer.timeout.connect(self.poll)
         self.debounce = QTimer(self)
         self.debounce.setSingleShot(True)
@@ -150,6 +173,7 @@ class Window(QWidget):
         top.addWidget(label("FigurePanelBuilder", "brand"))
         top.addStretch()
         self.source_label = label("")
+        self.source_label.setWordWrap(False)
         top.addWidget(self.source_label)
         top.addWidget(button("Python guide", lambda: QDesktopServices.openUrl(
             QUrl("https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md"))))
@@ -167,6 +191,16 @@ class Window(QWidget):
         view = QVBoxLayout(left)
         view.setContentsMargins(0,0,0,0)
         self.preview = Preview()
+        self.displayed_page = None
+        self.preview.picked.connect(self.preview_clicked)
+        self.view_title = label("", "heading")
+        self.group_filter = combo(["All groups"])
+        self.group_filter.setMaximumWidth(220)
+        self.group_filter.currentIndexChanged.connect(self.navigate)
+        self.focus_image = combo([])
+        self.focus_image.setMaximumWidth(245)
+        self.focus_image.currentIndexChanged.connect(self.focus_changed)
+        view.addLayout(row(self.view_title, self.focus_image, self.group_filter))
         view.addWidget(self.preview, 1)
         self.summary = label("")
         zoom = combo(["Fit", "50%", "100%", "200%"])
@@ -191,6 +225,10 @@ class Window(QWidget):
         footer.addWidget(self.next)
         outer.addLayout(footer)
         self.build_pages()
+        self.reading.connect(self.show_progress)
+        for t in (self.meta, self.picks, self.channels, self.rows):
+            t.currentCellChanged.connect(self.navigate)
+        self.picks.cellClicked.connect(self.choose_row)
         self.go(0)
         self.load(source)
 
@@ -210,7 +248,7 @@ class Window(QWidget):
         return box
 
     def build_pages(self):
-        box = self.page("Images and metadata", "Open a TIFF or a folder of TIFFs. Double-click a group or subject to edit it.")
+        box = self.page("Images and metadata", "Select a row to inspect its merged image. Double-click a group or subject to edit it.")
         box.addLayout(row(button("Open TIFF", self.open_file), button("Open folder", self.open_folder),
                           button("Use demo", lambda: self.load(None))))
         self.axes = combo(["Auto","YX","CYX","ZYX","ZCYX","CZYX","YXC"])
@@ -224,17 +262,27 @@ class Window(QWidget):
         self.axes.currentIndexChanged.connect(self.source_changed)
         self.projection.currentIndexChanged.connect(self.source_changed)
 
-        box = self.page("Shared contrast", "Edit names and limits in the table. Each range applies to every image. Click a colour to change it.")
+        box = self.page("Shared contrast", "Select a channel to compare it across images. Double-click a limit or click a colour to edit it for all images.")
         self.channels = table("Channel","Low","High","Colour")
         self.channels.itemChanged.connect(self.changed)
         box.addWidget(self.channels, 1)
+        self.contrast_title = label("")
+        box.addWidget(self.contrast_title)
+        self.sliders = []
+        for col, text in enumerate(("Low", "High"), 1):
+            slider = QSlider(Qt.Horizontal)
+            slider.setRange(0, 1000)
+            slider.setAccessibleName(text + " display limit")
+            slider.valueChanged.connect(partial(self.adjust_limit, col))
+            self.sliders.append(slider)
+            box.addLayout(row(QLabel(text), slider))
         box.addWidget(button("Reset to cohort ranges", self.reset_limits))
         self.merge = QCheckBox("Include merged column")
         self.merge.setChecked(True)
         self.merge.toggled.connect(self.changed)
         box.addWidget(self.merge)
 
-        box = self.page("Choose images", "Representative selects one section per group using subject averages. Choose Manual to tick individual rows.")
+        box = self.page("Choose images", "Click a thumbnail to toggle it and switch to Manual. Teal marks selected images. Representative uses subject averages.")
         self.mode = combo(["All images", "Representative", "Manual"])
         self.mode.currentIndexChanged.connect(self.changed)
         box.addWidget(self.mode)
@@ -289,7 +337,12 @@ class Window(QWidget):
 
     def go(self, index):
         index = min(4,max(0,index))
+        self.export_request = None
         self.pages.setCurrentIndex(index)
+        self.focus_image.setVisible(index == 0)
+        self.group_filter.setVisible(index == 2)
+        if not self.updating:
+            self.navigate()
         for i,step in enumerate(self.steps):
             step.setChecked(index == i)
         self.back.setEnabled(index > 0)
@@ -321,6 +374,25 @@ class Window(QWidget):
     def reload(self):
         self.load(self.source, reload=True)
 
+    def warm_next(self):
+        # Queue at most one plane ahead so a click can always take priority.
+        if self.job or self.debounce.isActive() or self.warming and not self.warming.done():
+            return
+        item = next(self.to_warm, None)
+        if item is None:
+            self.idle.stop()
+        else:
+            self.warming = self.pool.submit(self.browser.sample, *item, 320)
+
+    def show_progress(self, name, count, image):
+        if not self.load_failed or not self.job:
+            return
+        if image is not None:
+            self.preview.show_image(image)
+            self.view_title.setText("First image · temporary contrast")
+            self.summary.setText(name)
+        self.status.setText(f"Measuring image {count} · {name} · computing shared limits")
+
     def load(self, source, reload=False):
         if self.job:
             self.status.setText("Wait for the current preview to finish.")
@@ -333,13 +405,21 @@ class Window(QWidget):
         axes = self.axes.currentText()
         projection = ("max","mean","sum")[self.projection.currentIndex()]
         def read():
-            return analyze(demo() if example else source,
+            def progress(name, planes, count):
+                self.reading.emit(name, count, first_look(planes) if count==1 else None)
+            return _analyze(demo() if example else source, progress=progress,
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
                            projection=projection)
         self.debounce.stop()
+        self.export_request = None
         self.result = None
         self.source = source
+        self.idle.stop()
+        self.preview.scene().clear()
+        self.preview.areas = ()
+        self.view_title.clear()
+        self.summary.clear()
         self.load_failed = True
         self.start(read, partial(self.loaded,source,reload), "Reading images…")
 
@@ -350,13 +430,23 @@ class Window(QWidget):
         self.rows.setRowCount(0)
         self.source = source
         self.base = result
+        self.browser = Browser(result.images)
+        self.to_warm = ((name, i) for name, planes in result.images.items()
+                        if max(planes.shape[1:]) > 320 for i in range(len(planes)))
+        if len(result.images) * len(result.ranges) <= 96:
+            self.idle.start()
+        self.focus_image.clear()
+        self.focus_image.addItems(list(result.images))
+        self.group_filter.clear()
+        self.group_filter.addItem("All groups")
         self.load_failed = False
         self.result = None
         self.active_input = (self.axes.currentText(), self.projection.currentIndex())
         example = source is None
         self.source_label.setText("Synthetic demo" if example else
             ("Array collection" if isinstance(source,dict) else Path(source).name))
-        self.source_label.setToolTip(str(source) if source is not None else "Six synthetic images")
+        self.source_label.setMaximumWidth(300)
+        self.source_label.setToolTip(str(source) if isinstance(source, (str, Path)) else self.source_label.text())
         names = list(result.images)
         self.order = names.copy()
         self.captions = dict(zip(names,names))
@@ -378,6 +468,8 @@ class Window(QWidget):
         for j,name in enumerate(result.ranges):
             self.channels.setItem(j,0,cell(name))
             self.color(j, "white" if len(result.ranges)==1 else PALETTE[j%len(PALETTE)])
+        for t in (self.meta, self.channels, self.picks):
+            t.setCurrentCell(0,0)
         self.reset_limits()
         self.mode.setCurrentIndex(1 if example else 0)
         self.merge.setChecked(True)
@@ -403,6 +495,32 @@ class Window(QWidget):
         if c.isValid():
             self.color(j,c.name())
             self.changed()
+
+    def adjust_limit(self, column, position):
+        if self.updating or self.base is None or not hasattr(self, "slider_scale"):
+            return
+        row = max(0, self.channels.currentRow())
+        start, step = self.slider_scale
+        other = self.sliders[2-column].value()
+        value = min(position, other-1) if column == 1 else max(position, other+1)
+        slider = self.sliders[column-1]
+        slider.blockSignals(True)
+        slider.setValue(value)
+        slider.blockSignals(False)
+        self.channels.item(row, column).setText(f"{start + step*value:.12g}")
+
+    def sync_limits(self, row):
+        lo, hi = list(self.base.ranges.values())[row]
+        low, high = [float(self.channels.item(row,c).text()) for c in (1,2)]
+        start = min(0, lo, low)
+        end = max(hi + .25*(hi-lo), high)
+        step = (end-start)/1000
+        self.slider_scale = start, step
+        self.contrast_title.setText("Adjust " + self.channels.item(row,0).text())
+        for slider, v in zip(self.sliders,(low, high)):
+            slider.blockSignals(True)
+            slider.setValue(round((v-start)/step))
+            slider.blockSignals(False)
 
     def reset_limits(self):
         if self.base is None:
@@ -438,10 +556,53 @@ class Window(QWidget):
         self.updating = False
         self.changed()
 
+    def focus_changed(self, index):
+        if not self.updating and index >= 0:
+            self.meta.setCurrentCell(index, 0)
+
+    def navigate(self, *_):
+        if self.updating or self.base is None or self.load_failed:
+            return
+        if self.pages.currentIndex() == 0 and self.meta.currentRow() >= 0:
+            self.focus_image.setCurrentIndex(self.meta.currentRow())
+        if self.job and self.job[2]:
+            return
+        if self.pages.currentIndex() == 1 and self.channels.currentRow() >= 0:
+            try:
+                self.sync_limits(self.channels.currentRow())
+            except ValueError:
+                pass  # snapshot reports invalid numeric edits
+        self.debounce.start(0)
+
+    def choose_row(self, row, column):
+        if self.mode.currentIndex() != 2:
+            self.preview_clicked(self.picks.item(row,0).text())
+
+    def preview_clicked(self, name):
+        if self.load_failed or self.job and self.job[2] or self.pages.currentIndex() != self.displayed_page:
+            return
+        page = self.pages.currentIndex()
+        if page == 1:
+            self.meta.setCurrentCell(list(self.base.images).index(name), 0)
+            self.go(0)
+        elif page == 2:
+            i = list(self.base.images).index(name)
+            item = self.picks.item(i,0)
+            self.mode.setCurrentIndex(2)
+            self.picks.setCurrentCell(i,0)
+            item.setCheckState(Qt.Unchecked if item.checkState()==Qt.Checked else Qt.Checked)
+            self.changed()
+        elif page == 3:
+            for i in range(self.rows.rowCount()):
+                if self.rows.item(i,0).text() == name:
+                    self.rows.setCurrentCell(i,0)
+                    break
+
     def changed(self,*_):
         if not self.updating:
+            self.export_request = None
             self.result = None
-            self.debounce.start(170)
+            self.debounce.start(90)
 
     def snapshot(self):
         if self.active_input != (self.axes.currentText(),self.projection.currentIndex()):
@@ -453,6 +614,14 @@ class Window(QWidget):
                 raise ValueError("Enter a group and subject for each image.")
             data.loc[data.image==name, ["group","subject"]] = [group,subject]
             self.picks.item(i,1).setText(group)
+        groups = list(dict.fromkeys(data.group))
+        if groups != [self.group_filter.itemText(i) for i in range(1,self.group_filter.count())]:
+            old = self.group_filter.currentText()
+            self.group_filter.clear()
+            self.group_filter.addItem("All groups")
+            self.group_filter.addItems(groups)
+            if old in groups:
+                self.group_filter.setCurrentIndex(groups.index(old)+1)
         limits,colors = {},[]
         for j,old in enumerate(self.base.ranges):
             name,lo,hi = [self.channels.item(j,k).text().strip() for k in range(3)]
@@ -469,7 +638,10 @@ class Window(QWidget):
             colors.append(self.channels.cellWidget(j,3).property("rgb"))
         mode = ("all","representative","manual")[self.mode.currentIndex()]
         manual = mode=="manual"
-        self.picks.setEnabled(manual)
+        for i in range(self.picks.rowCount()):
+            item = self.picks.item(i,0)
+            flags = item.flags()
+            item.setFlags(flags | Qt.ItemIsUserCheckable if manual else flags & ~Qt.ItemIsUserCheckable)
         if manual:
             chosen = [n for i,n in enumerate(self.base.images)
                       if self.picks.item(i,0).checkState()==Qt.Checked]
@@ -511,13 +683,38 @@ class Window(QWidget):
             return
         self.updating = True
         try:
-            result,options = self.snapshot()
-            self.start(partial(result.render,**options),partial(self.draw,result,options),
+            if self.result is None:
+                result,options = self.snapshot()
+            else:
+                result,options = self.result, self.options
+            page = self.pages.currentIndex()
+            table = [self.meta, self.meta, self.picks, self.rows, self.rows][page]
+            focus = table.item(max(0, table.currentRow()), 0).text()
+            channel = max(0, self.channels.currentRow())
+            if page == 1:
+                self.sync_limits(channel)
+            group = self.group_filter.currentText() if self.group_filter.currentIndex()>0 else None
+            self.start(partial(self.browser.render, result, options, page, focus, channel, group),
+                       partial(self.display, result, options, page, focus, channel),
                        "Updating preview…",lock=False)
         except Exception as e:
             self.error(e)
         finally:
             self.updating = False
+
+    def display(self, result, options, page, focus, channel, rendered):
+        image, areas = rendered
+        self.preview.areas = areas
+        self.displayed_page = page
+        self.view_title.setText([
+            "Merged image" if len(result.ranges)>1 else "Source image",
+            list(result.ranges)[channel] + " across images",
+            "Compare and select", "Arrange rows", "Final figure"
+        ][page])
+        self.draw(result, options, image)
+        requested, self.export_request = self.export_request, None
+        if requested and requested == self.destination.text().strip() and page == 4:
+            self.export()
 
     def draw(self,result,options,image):
         self.result,self.options = result,options
@@ -526,6 +723,15 @@ class Window(QWidget):
         channels = len(result.ranges)
         panels = count*(channels+int(options["merge"] and channels>1))
         self.summary.setText(f"{count} of {len(result.images)} images   ·   {panels} panels   ·   {image.width} × {image.height} px")
+        page = self.pages.currentIndex()
+        if page == 0:
+            name = self.focus_image.currentText()
+            _, h, w = result.images[name].shape
+            self.summary.setText(f"{w} × {h} px   ·   {channels} channels   ·   {len(result.images)} images")
+        elif page == 1:
+            self.summary.setText("Click a field to inspect its merged image.")
+        elif page == 2:
+            self.summary.setText(f"{count} selected across all groups   ·   {panels} output panels")
         self.files.setText(f"figure.png  •  figure.svg\n{panels} individual TIFF panels\nmeasurements.csv  •  manifest.csv\nsettings.json")
         self.status.setStyleSheet("")
         self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open a TIFF or folder to use your images.")
@@ -572,6 +778,7 @@ class Window(QWidget):
                 self.error(e)
 
     def error(self,e):
+        self.export_request = None
         self.status.setStyleSheet("color:#ac3130;")
         self.status.setText(str(e) or "Could not complete this step.")
 
@@ -584,6 +791,9 @@ class Window(QWidget):
         path = self.destination.text().strip()
         if not path:
             self.error("Choose a new folder for your figure.")
+        elif (self.job and not self.job[2] or self.debounce.isActive()) and self.pages.currentIndex()==4:
+            self.export_request = path
+            self.status.setText("Exporting after the preview finishes…")
         elif self.job or self.result is None:
             self.error("Wait for a valid preview before exporting.")
         else:
@@ -617,6 +827,7 @@ class Window(QWidget):
             return
         self.debounce.stop()
         self.timer.stop()
+        self.idle.stop()
         self.pool.shutdown(wait=False,cancel_futures=True)
         _windows.discard(self)
         super().closeEvent(event)

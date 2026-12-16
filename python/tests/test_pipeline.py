@@ -9,6 +9,25 @@ import tifffile
 import FigurePanelBuilder as fpb
 
 
+@pytest.mark.parametrize("dtype", [np.uint8, np.uint16])
+@pytest.mark.parametrize("limits", [(0, 100), (.1, 99.9), (5, 95)])
+def test_large_integer_statistics_match_full_pixel_reference(dtype, limits):
+    rng = np.random.default_rng(8)
+    source = {name: rng.integers(0, np.iinfo(dtype).max, size=(2, 516, 521), dtype=dtype)
+              for name in ["one", "two"]}
+    for image in source.values():
+        image[1] = 82
+    result = fpb.analyze(source, percentiles=limits, brightest_percent=2.3)
+    for row in result.measurements.itertuples():
+        plane = source[row.image][int(row.channel[-1])-1]
+        n = int(np.ceil(plane.size * 2.3 / 100))
+        assert row.mean == plane.mean(dtype=float)
+        assert row.brightest_mean == np.partition(plane.ravel(), -n)[-n:].mean(dtype=float)
+    pooled = np.concatenate([a[0].ravel() for a in source.values()])
+    assert result.ranges['Channel 1'] == tuple(np.percentile(pooled, limits, method='inverted_cdf'))
+    assert result.ranges['Channel 2'] == (0., 82.)
+
+
 def test_demo():
     fit = fpb.analyze(fpb.demo(), channels=["Blue","Red"], selection="representative")
     assert len(fit.selected) == 2

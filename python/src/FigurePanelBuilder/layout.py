@@ -24,7 +24,7 @@ def _font(size):
     return ImageFont.load_default(size=size), False
 
 
-def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None):
+def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, preview=None, areas=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
         if type(value) is not int or value < minimum:
             raise ValueError(f"{key} must be an integer >= {minimum}")
@@ -79,6 +79,10 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             length = round(width * scale_bar_um / (px * originals.shape[2]))
             if not 1 <= length <= width - 24 or height < 55:
                 raise ValueError(f"Scale bar does not fit {name}")
+        if areas is not None:
+            areas.append((name, (1, y-1, w-2, y+height)))
+        if preview is not None:
+            originals = [preview(name, k, min(width, 480)) for k in range(len(labels))]
         layers = []
         for raw, (lo, hi), color in zip(originals, result.ranges.values(), rgb):
             normalized = np.clip((raw.astype(float)-lo)/(hi-lo), 0, 1)
@@ -90,10 +94,11 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             panel = original.resize((width,height), Image.Resampling.LANCZOS)
             x = row_width + j*(width+gap)
             canvas.paste(panel,(x,y))
-            buf = BytesIO()
-            panel.save(buf, format="PNG")
-            payload = base64.b64encode(buf.getvalue()).decode("ascii")
-            svg.append(f'<image x="{x}" y="{y}" width="{width}" height="{height}" xlink:href="data:image/png;base64,{payload}"/>')
+            if preview is None:
+                buf = BytesIO()
+                panel.save(buf, format="PNG")
+                payload = base64.b64encode(buf.getvalue()).decode("ascii")
+                svg.append(f'<image x="{x}" y="{y}" width="{width}" height="{height}" xlink:href="data:image/png;base64,{payload}"/>')
             if scale_bar_um is not None:
                 face, unicode_units = _font(min(16,size))
                 caption = f"{scale_bar_um:g} " + ("µm" if unicode_units else "um")

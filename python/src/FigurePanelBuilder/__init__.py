@@ -9,7 +9,7 @@ import numpy as np
 import pandas as pd
 import tifffile
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"
 __all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch"]
 
 
@@ -148,12 +148,21 @@ class PanelResult:
 def analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
             percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1):
     """Project images and measure unscaled pixels. No display or export required."""
+    return _analyze(source, axes=axes, channels=channels, metadata=metadata, projection=projection,
+                    percentiles=percentiles, ranges=ranges, selection=selection,
+                    brightest_percent=brightest_percent)
+
+
+def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
+             percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1,
+             progress=None):
     if projection not in ("max", "mean", "sum"):
         raise ValueError("projection must be max, mean or sum")
     low, high = percentiles
     if not 0 <= low < high <= 100 or not 0 < brightest_percent <= 100:
         raise ValueError("Invalid percentiles or brightest_percent")
     images, records = {}, []
+    counts = {}
     labels = None
     for name, a, order in _read(source, axes):
         planes = _project(a, order, projection)
@@ -166,12 +175,30 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
         if len(planes) != len(labels):
             raise ValueError(f"{name}: channel count does not match")
         images[name] = planes
+        if progress is not None:
+            progress(name, planes, len(images))
         digest = hashlib.sha256(np.ascontiguousarray(a).view(np.uint8)).hexdigest()
         for c, plane in zip(labels, planes):
             n = max(1, math.ceil(plane.size * brightest_percent / 100))
-            top = np.partition(plane.ravel(), -n)[-n:]
-            records.append(dict(image=name, channel=c, mean=float(plane.mean(dtype=float)),
-                                brightest_mean=float(top.mean(dtype=float)), axes=order,
+            if plane.dtype.kind == "u" and plane.itemsize <= 2 and plane.size >= 262144:
+                # Exact integer counts avoid partitioning and pooling large copies.
+                bins = np.bincount(plane.ravel(), minlength=65536)
+                if c not in counts:
+                    counts[c] = bins.copy()
+                elif counts[c] is not None:
+                    counts[c] += bins
+                values = np.arange(len(bins), dtype=np.int64)
+                mean = float(values @ bins) / plane.size
+                cutoff = int(np.searchsorted(bins.cumsum(), plane.size - n + 1))
+                excess = (values[cutoff:] - cutoff) @ bins[cutoff:]
+                brightest = float(int(excess) + n * cutoff) / n
+            else:
+                counts[c] = None
+                top = np.partition(plane.ravel(), -n)[-n:]
+                mean = float(plane.mean(dtype=float))
+                brightest = float(top.mean(dtype=float))
+            records.append(dict(image=name, channel=c, mean=mean,
+                                brightest_mean=brightest, axes=order,
                                 shape="x".join(map(str, a.shape)), dtype=str(a.dtype),
                                 pixel_sha256=digest))
     data = pd.DataFrame(records).merge(_metadata(list(images), metadata), on="image",
@@ -186,12 +213,20 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
         if label in ranges:
             lo, hi = map(float, ranges[label])
         else:
-            pooled = np.concatenate([a[index].ravel() for a in images.values()])
-            lo, hi = map(float, np.percentile(pooled, [low, high], method="inverted_cdf"))
-            if lo == hi:
-                lo, hi = float(pooled.min()), float(pooled.max())
+            if counts[label] is not None:
+                cumulative = counts[label].cumsum()
+                ranks = np.maximum(1, np.ceil(np.asarray([low, high], dtype=float) / 100 * cumulative[-1]))
+                lo, hi = map(float, np.searchsorted(cumulative, ranks))
                 if lo == hi:
-                    lo, hi = min(0., lo), max(1., hi)
+                    occupied = np.flatnonzero(counts[label])
+                    lo, hi = float(occupied[0]), float(occupied[-1])
+            else:
+                pooled = np.concatenate([a[index].ravel() for a in images.values()])
+                lo, hi = map(float, np.percentile(pooled, [low, high], method="inverted_cdf"))
+                if lo == hi:
+                    lo, hi = float(pooled.min()), float(pooled.max())
+            if lo == hi:
+                lo, hi = min(0., lo), max(1., hi)
         if not math.isfinite(lo) or not math.isfinite(hi) or hi <= lo:
             raise ValueError(f"Invalid range for {label}")
         limits[label] = (lo, hi)

@@ -4,6 +4,7 @@ from . import __version__
 _GUIDE = {
     "overview": ("Choose a workflow", """Install with `python -m pip install FigurePanelBuilder` (Python 3.10+).
 Run `python -m FigurePanelBuilder` for the desktop wizard or use the Python calls below without opening it.
+On Images select a field, on Channels compare one channel across fields, and on Choose images click thumbnails to change the selection. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.
 For headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.
 Read a topic with `from FigurePanelBuilder import context` then `print(context.read("practice"))`.
 The Fiji plugin handles Bio-Formats and saved Fiji projects separately."""),

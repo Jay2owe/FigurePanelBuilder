@@ -3,7 +3,7 @@
 
 ## Overview
 
-For the graphical workflow, see [FigurePanelBuilder desktop](Desktop.md). To launch from a script or notebook, use the following.
+For the graphical workflow, see [FigurePanelBuilder desktop](Desktop.md). The desktop samples images for quick inspection. The Python renderer and exports use the full projected images. To launch from a script or notebook, use the following.
 
 ```python
 import FigurePanelBuilder as fpb

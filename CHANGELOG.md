@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.4.0
+
+Select a field to inspect it, compare a channel across fields with shared contrast sliders, and click thumbnails to choose the rows to export. The layout highlights the active row. The editor caches reduced previews and shows a first field during loading. Exports use the original projected pixels.
+
 ## Python 0.3.0
 
 Measure, select, preview and export through seven headless actions. Read the offline guide with `FigurePanelBuilder.context`. New files are created automatically and replacing a CSV or PNG requires explicit confirmation in the request.
