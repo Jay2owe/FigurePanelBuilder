@@ -24,7 +24,30 @@ def _font(size):
     return ImageFont.load_default(size=size), False
 
 
-def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None):
+def color_planes(originals, ranges, rgb, merged):
+    """Yield one full-resolution RGB plane at a time, including the additive merge."""
+    total = None
+    for raw, (lo, hi), color in zip(originals, ranges, rgb):
+        normalized = raw.astype(float)
+        normalized -= lo
+        normalized /= (hi-lo)
+        np.clip(normalized, 0, 1, out=normalized)
+        layer = normalized[..., None] * color
+        if merged:
+            if total is None:
+                total = layer.copy()
+            else:
+                total += layer
+        np.rint(layer, out=layer)
+        yield Image.fromarray(layer.astype("uint8"))
+    if merged:
+        np.rint(total, out=total)
+        np.minimum(total, 255, out=total)
+        yield Image.fromarray(total.astype("uint8"))
+
+
+def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None,
+            scale=1, panel_sink=None, include_svg=True, checkpoint=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
         if type(value) is not int or value < minimum:
             raise ValueError(f"{key} must be an integer >= {minimum}")
@@ -54,16 +77,19 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         from .arrangement import arrange
         w, h, positions, external = arrange(result, titles, captions, dict(zip(names, heights)),
                                              width, gap, design, _font)
-    if w*h > 150_000_000:
+    if type(scale) is not int or not 1 <= scale <= 4:
+        raise ValueError("Choose an export scale from 1 to 4.")
+    if w*h*scale*scale > 150_000_000:
         raise ValueError("Reduce the panel width or select fewer images.")
-    canvas = Image.new("RGB", (w,h), "white")
+    canvas = Image.new("RGB", (w*scale,h*scale), "white")
     draw = ImageDraw.Draw(canvas)
-    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w/dpi}in" height="{h/dpi}in" viewBox="0 0 {w} {h}">',
+    svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w*scale/dpi}in" height="{h*scale/dpi}in" viewBox="0 0 {w} {h}">',
            '<rect width="100%" height="100%" fill="white"/>']
 
     def text(x, y, label, center=False, fill="#202834", face=font):
         anchor = "middle" if center else "start"
-        draw.text((x,y), label, font=face, anchor="mm" if center else "lm", fill=fill)
+        raster_face = face if scale == 1 else _font(face.size*scale)[0]
+        draw.text((x*scale,y*scale), label, font=raster_face, anchor="mm" if center else "lm", fill=fill)
         svg.append(f'<text x="{x}" y="{y}" text-anchor="{anchor}" dominant-baseline="central" '
                    f'font-family="sans-serif" font-size="{face.size}" fill="{fill}">{escape(label)}</text>')
 
@@ -82,6 +108,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         else:
             right = w-2
             text(margin, y + height//2, captions[name])
+        if checkpoint:
+            checkpoint()
         originals = result.images[name]
         px = pixel_size_um[name] if isinstance(pixel_size_um, Mapping) else pixel_size_um
         if px is not None and (not math.isfinite(px) or px <= 0):
@@ -96,18 +124,14 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             areas.append((name, (max(0,row_width-1) if design else 1, y-1, min(w-1,right), min(h-1,y+height))))
         if preview is not None:
             originals = [preview(name, k, min(width, 480)) for k in range(len(labels))]
-        layers = []
-        for raw, (lo, hi), color in zip(originals, result.ranges.values(), rgb):
-            normalized = np.clip((raw.astype(float)-lo)/(hi-lo), 0, 1)
-            layers.append(normalized[..., None] * color)
-        if merged:
-            layers.append(np.sum(layers, axis=0))
-        for j, (title, layer) in enumerate(zip(titles, layers)):
-            original = Image.fromarray(np.rint(layer).clip(0,255).astype("uint8"))
-            panel = original.resize((width,height), Image.Resampling.LANCZOS)
+        layers = color_planes(originals, result.ranges.values(), rgb, merged)
+        for j, (title, original) in enumerate(zip(titles, layers)):
+            if checkpoint:
+                checkpoint()
+            panel = original.resize((width*scale,height*scale), Image.Resampling.LANCZOS)
             x = row_width + j*(width+gap)
-            canvas.paste(panel,(x,y))
-            if preview is None:
+            canvas.paste(panel,(x*scale,y*scale))
+            if preview is None and include_svg:
                 buf = BytesIO()
                 panel.save(buf, format="PNG")
                 payload = base64.b64encode(buf.getvalue()).decode("ascii")
@@ -146,12 +170,16 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 for left, top, rw, rh, color in [
                     (cx-box//2, bottom-41, box, 36, "black"),
                     (cx-length//2, bottom-11-thickness, length, thickness, "white")]:
-                    draw.rectangle((left,top,left+rw-1,top+rh-1), fill=color)
+                    draw.rectangle((left*scale,top*scale,(left+rw)*scale-1,(top+rh)*scale-1), fill=color)
                     svg.append(f'<rect x="{left}" y="{top}" width="{rw}" height="{rh}" fill="{color}"/>')
                 text(cx, bottom-27, caption, True, "white", face)
-            panels.append((original,dict(image=name, row_label=captions[name], channel=title, row=i+1, column=j+1,
+            record = dict(image=name, row_label=captions[name], channel=title, row=i+1, column=j+1,
                             file=f"panels/r{i+1:03}_c{j+1:02}.tif", pixel_size_um=px,
-                            color=colors[j] if j < len(colors) else "additive")))
+                            color=colors[j] if j < len(colors) else "additive")
+            if panel_sink:
+                panel_sink(original,record)
+            elif preview is None:
+                panels.append((original,record))
         y += height + gap
     svg.append("</svg>")
     layout = dict(colors=list(colors), merge=merge, pixel_size_um=pixel_size_um,

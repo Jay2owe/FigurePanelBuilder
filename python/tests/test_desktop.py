@@ -306,3 +306,69 @@ def test_layout_controls_change_figure(app, tmp_path):
         assert w.pixel_sizes([name])[name] == .75
     finally:
         w.close()
+
+
+def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
+    from PySide6.QtTest import QTest
+    import pandas as pd
+
+    w = fpb.launch()
+    try:
+        ready(w)
+        QTest.mouseClick(w.steps[4],Qt.LeftButton)
+        ready(w)
+        assert w.proof.isVisible() and not w.proof.pixmap().isNull()
+        w.scale_box.setCurrentIndex(1)
+        w.dpi.setValue(600)
+        for k in ("all_png","all_tiff"):
+            QTest.mouseClick(w.formats[k],Qt.LeftButton)
+        ready(w)
+        folder = tmp_path/"bundle"
+        w.destination.setText(str(folder))
+        QTest.mouseClick(w.next,Qt.LeftButton)
+        assert w.cancel_export.isEnabled()
+        QTest.mouseClick(w.cancel_export,Qt.LeftButton)
+        ready(w)
+        assert not folder.exists() and not list(tmp_path.iterdir())
+        assert "cancelled" in w.status.text()
+        QTest.mouseClick(w.next,Qt.LeftButton)
+        ready(w)
+        assert w.output_path==folder, w.status.text()
+        assert w.progress_bar.value()==w.progress_bar.maximum()
+        assert w.open_output.isEnabled() and not w.cancel_export.isEnabled()
+        png = Image.open(folder/"figure.png")
+        assert png.size==tuple(2*n for n in w.result.render(**w.options).size)
+        assert png.info["dpi"][0]==pytest.approx(600,abs=.1)
+        assert np.array_equal(png,Image.open(folder/"figure.tif"))
+        assert (folder/"figure.svg").is_file()
+        project = folder/"All project images"
+        assert len(list(project.glob("*.tif")))==6
+        assert len(list(project.glob("*.png")))==18
+        with tifffile.TiffFile(next(project.glob("0001_*.tif"))) as stack:
+            assert stack.imagej_metadata["Labels"]==["Nuclei","Signal"]
+            assert stack.imagej_metadata["channels"]==2
+            assert stack.pages[0].tags["XResolution"].value==(20000,1)
+            assert np.array_equal(stack.asarray()[0],Image.open(next(project.glob("0001_*c01.png"))))
+        support = folder/"Supporting files"
+        table = pd.read_csv(support/"group_quantification.csv")
+        assert len(table)==12 and table.Chosen.sum()==4
+        assert np.allclose(table.groupby("ChannelIndex").ZScore.std(),1)
+        assert len(list((support/"panels").glob("*.png")))==6
+        assert (support/"methods.txt").is_file()
+        for box in w.formats.values():
+            if box.isChecked():
+                box.click()
+        assert not w.next.isEnabled()
+        w.formats["svg"].click()
+        only = tmp_path/"vector"
+        w.destination.setText(str(only))
+        QTest.mouseClick(w.next,Qt.LeftButton)
+        ready(w)
+        assert (only/"figure.svg").exists(), w.status.text()
+        assert not (only/"figure.png").exists()
+        assert not (only/"figure.tif").exists()
+        assert not (only/"panels").exists()
+        assert not (only/"measurements.csv").exists()
+        assert not (only/"All project images").exists()
+    finally:
+        w.close()

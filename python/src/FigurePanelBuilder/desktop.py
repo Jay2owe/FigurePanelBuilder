@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from . import _analyze, demo, _select
 from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
+from .export_page import ExportPage
 from .layout_page import LayoutPage
 from .chooser import ChoicePage, prepare
 from .layout import PALETTE
@@ -152,7 +153,8 @@ class Preview(QGraphicsView):
             self.zoom()
 
 
-class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
+class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, QWidget):
+    export_progress = Signal(str,int,int)
     reading = Signal(str, int, object)
 
     def __init__(self, source=None):
@@ -277,20 +279,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
 
         self.build_layout()
 
-        box = self.page("Export figure", "Choose a new folder. Existing files and folders are never replaced.")
-        self.destination = QLineEdit()
-        self.destination.setPlaceholderText("New output folder")
-        box.addLayout(row(self.destination, button("Browse",self.browse)))
-        self.dpi = self.number(36,2400,300)
-        box.addLayout(row(QLabel("Print resolution (dpi)"),self.dpi))
-        self.files = label("")
-        box.addWidget(self.files)
-        box.addWidget(label("The figure includes labels and scale bars. Individual TIFFs contain display-scaled RGB pixels at the original dimensions."))
-        box.addWidget(button("Save measurements only…",self.save_table))
-        self.open_output = button("Open exported folder",self.open_folder_result)
-        self.open_output.hide()
-        box.addWidget(self.open_output)
-        box.addStretch()
+        self.build_export()
 
     def number(self, low, high, value):
         spin = QSpinBox()
@@ -312,11 +301,12 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
         for i,step in enumerate(self.steps):
             step.setChecked(index == i)
         self.back.setEnabled(index > 0)
+        self.next.setEnabled(not self.job or not self.job[2])
         self.next.setText("Build figure" if index == 4 else "Next: " + STEPS[index+1])
 
     def reflow(self, *_):
         early = self.pages.currentIndex() in (0,1)
-        self.inspector.setVisible(self.pages.currentIndex()!=2 and (not early or self.inspect.isChecked()))
+        self.inspector.setVisible(self.pages.currentIndex() not in (2,4) and (not early or self.inspect.isChecked()))
         self.range_controls.setVisible(self.inspect.isChecked())
         for j in (1,2):
             self.channels.setColumnHidden(j, not self.inspect.isChecked())
@@ -477,7 +467,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
         self.pixel.setText("0.5" if example else "")
         self.show_bar.setChecked(example)
         self.destination.clear()
-        self.open_output.hide()
+        self.open_output.setEnabled(False)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat('Ready')
         self.updating = False
         self.refresh()
 
@@ -767,7 +759,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
             self.summary.setText("Click a field to inspect its merged image.")
         elif page == 2:
             self.summary.setText(f"{count} selected across all groups   ·   {panels} output panels")
-        self.files.setText(f"figure.png  •  figure.svg\n{panels} individual TIFF panels\nmeasurements.csv  •  manifest.csv\nsettings.json")
+        self.file_summary()
         self.status.setStyleSheet("")
         self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open a TIFF or folder to use your images.")
 
@@ -803,6 +795,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
             if locked or not self.debounce.isActive():
                 done(value)
         except Exception as e:
+            if self.cancelling:
+                self.finish_export(True)
             if self.load_failed:
                 self.preview.scene().clear()
                 self.summary.clear()
@@ -822,23 +816,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
         if folder:
             self.destination.setText(str(Path(folder)/"Figure Panels"))
 
-    def export(self):
-        path = self.destination.text().strip()
-        if not path:
-            self.error("Choose a new folder for your figure.")
-        elif (self.job and not self.job[2] or self.debounce.isActive()) and self.pages.currentIndex()==4:
-            self.export_request = path
-            self.status.setText("Exporting after the preview finishes…")
-        elif self.job or self.result is None:
-            self.error("Wait for a valid preview before exporting.")
-        else:
-            self.start(partial(self.result.export,Path(path).expanduser(),**self.options),
-                       self.saved,"Writing panels and tables…")
-
     def saved(self,path):
         self.output_path = path.resolve()
         self.status.setText(f"Saved in {self.output_path}")
-        self.open_output.show()
+        self.finish_export()
+        self.open_output.setEnabled(True)
 
     def open_folder_result(self):
         QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output_path)))

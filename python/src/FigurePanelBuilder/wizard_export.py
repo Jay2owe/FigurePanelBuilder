@@ -1,0 +1,170 @@
+"""Stage a complete wizard export before making the new folder visible."""
+from contextlib import nullcontext
+import json
+from pathlib import Path
+import re
+from tempfile import TemporaryDirectory
+
+import numpy as np
+import pandas as pd
+from PIL import ImageColor
+import tifffile
+
+from .layout import compose, color_planes
+
+
+def quantification(result):
+    """Section observations and pooled channel z scores, as in the chooser."""
+    data = result.measurements
+    value = "guiding_value" if "guiding_value" in data else "brightest_mean"
+    table = data[["channel_index","channel","group","subject","section","image",value]].copy()
+    table.columns = ["ChannelIndex","ChannelName","Group","Subject","Section","SourceImage","SectionValue"]
+    table.insert(2,"StatisticName",result.settings["guiding_statistic"])
+    by_channel = table.groupby("ChannelIndex").SectionValue
+    by_group = table.groupby(["ChannelIndex","Group"])
+    overall = by_channel.transform("mean")
+    sd = by_channel.transform("std")
+    table["ZScore"] = ((table.SectionValue-overall)/sd.where(sd>0)).fillna(0.)
+    for label, key in (("N","count"),("Mean","mean"),("SD","std"),("SEM","sem"),("Min","min"),("Max","max")):
+        table["Group"+label] = by_group.SectionValue.transform(key)
+    table["GroupZMean"] = by_group.ZScore.transform("mean")
+    table["OverallN"] = by_channel.transform("count")
+    table["OverallMean"] = overall
+    table["OverallSD"] = sd
+    table["Chosen"] = table.SourceImage.isin(result.selected)
+    return table
+
+
+def save_records(root, result, records, chart):
+    support = root/"Supporting files"
+    result.to_csv(root/"measurements.csv")
+    manifest = pd.DataFrame(records)
+    manifest.to_csv(root/"manifest.csv",index=False)
+    manifest.to_csv(support/"manifest.csv",index=False)
+    table = quantification(result)
+    table.to_csv(support/"group_quantification.csv",index=False)
+    chart.save(support/"group_quantification.png")
+    metadata = table.drop_duplicates("SourceImage")[["SourceImage","Group","Subject","Section","Chosen"]]
+    metadata.to_csv(support/"selection.csv",index=False)
+    settings = result.settings
+    metric = settings["guiding_statistic"]
+    metric = (f"mean of the brightest {settings['brightest_percent']:g}% of pixels"
+              if "guiding_value" not in result.measurements else f"imported column {metric}")
+    (support/"methods.txt").write_text(
+        f"FigurePanelBuilder {settings['version']} used {settings['projection']} projection for depth stacks. "
+        f"Selection mode was {settings['selection']}. The guiding statistic was the {metric}. "
+        "Each point represents one included section. Scores use the mean and sample standard deviation "
+        "across all included sections within a channel. Constant or single values have score zero. "
+        "Horizontal lines mark group means. Black outlines indicate selected sections. "
+        "Channel limits and colours were shared across sections. Full-resolution panels and stacks "
+        "are display-adjusted RGB images. Use the original scans for intensity measurements.\n",
+        encoding="utf8")
+
+
+def project_images(root, result, options, choices, calibration, checkpoint, advance):
+    folder = root/"All project images"
+    folder.mkdir()
+    colors = [ImageColor.getrgb(c) for c in options["colors"]]
+    count = len(colors)
+    index = []
+    for i,(name,planes) in enumerate(result.images.items(),1):
+        checkpoint()
+        safe = re.sub(r"[^A-Za-z0-9._-]","_",name)[:72]
+        base = f"{i:04}_{safe}"
+        stack = folder/(base+"_channels.tif")
+        pixel = calibration.get(name)
+        resolution = {}
+        if pixel:
+            resolution = dict(resolution=(10000/pixel[0],10000/pixel[1]),resolutionunit="CENTIMETER")
+        index.append(dict(image=name,prefix=base,width_um=pixel[0] if pixel else None,
+                          height_um=pixel[1] if pixel else None))
+        merged = choices["all_png"] and options["merge"] and count>1
+        with (tifffile.TiffWriter(stack, imagej=True) if choices["all_tiff"] else nullcontext()) as writer:
+            layers = color_planes(planes,result.ranges.values(),colors,merged)
+            for j, image in enumerate(layers):
+                checkpoint()
+                if choices["all_png"]:
+                    suffix = "merge" if j == count else f"c{j+1:02}"
+                    image.save(folder/f"{base}_{suffix}.png")
+                if writer and j<count:
+                    writer.write(np.asarray(image),contiguous=True,photometric="rgb",
+                                 metadata={"Labels":list(result.ranges), **({"unit":"um"} if pixel else {})},
+                                 **resolution)
+        advance(f"Exported {name}")
+    pd.DataFrame(index).to_csv(folder/"images.csv",index=False)
+
+
+def export_bundle(path, result, options, choices, calibration, chart, cancel, progress):
+    path = Path(path)
+    if path.exists() or path.is_symlink():
+        raise FileExistsError(f"Choose a new output directory: {path}")
+    formats = [f for f in ("png","tiff","svg") if choices[f]]
+    if not formats:
+        raise ValueError("Choose at least one figure format.")
+    entire = choices["all_png"] or choices["all_tiff"]
+    per_row = len(result.ranges)+int(options["merge"] and len(result.ranges)>1)
+    total = len(result.selected)*per_row + len(formats) + int(choices["records"]) + 1
+    if entire:
+        total += len(result.images)
+    completed = 0
+
+    def checkpoint():
+        if cancel.is_set():
+            raise InterruptedError("Export cancelled. No figure folder was created.")
+
+    def advance(message):
+        nonlocal completed
+        completed += 1
+        progress(message, completed, total)
+        checkpoint()
+
+    path.parent.mkdir(parents=True,exist_ok=True)
+    with TemporaryDirectory(dir=path.parent) as temp:
+        root = Path(temp)/"figure"
+        support = root/"Supporting files"
+        support.mkdir(parents=True)
+        if choices["panels"]:
+            (support/"panels").mkdir()
+            (root/"panels").mkdir()
+        records = []
+
+        def receive(image, record):
+            if choices["panels"]:
+                image.save(root/record["file"])
+                png = (support/record["file"]).with_suffix(".png")
+                image.save(png)
+                record["png"] = png.relative_to(root).as_posix()
+            else:
+                record["file"] = ""
+            records.append(record)
+            advance(f"Rendered {record['image']} · {record['channel']}")
+
+        args = dict(options)
+        args["width"] = args.pop("panel_width")
+        canvas,svg,_,layout = compose(result,**args,scale=choices["scale"],panel_sink=receive,
+                                      include_svg=choices["svg"],checkpoint=checkpoint)
+        for fmt in formats:
+            checkpoint()
+            if fmt=="svg":
+                (root/"figure.svg").write_text(svg,encoding="utf8")
+            else:
+                suffix = "tif" if fmt=="tiff" else fmt
+                canvas.save(root/f"figure.{suffix}",dpi=(layout["dpi"],)*2)
+            advance("Saved "+fmt.upper())
+        del canvas,svg
+        if choices["records"]:
+            save_records(root,result,records,chart)
+            advance("Saved measurements and methods")
+        metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
+        metadata.to_csv(support/"metadata.csv",index=False)
+        if entire:
+            project_images(root,result,options,choices,calibration,checkpoint,advance)
+        config = {**result.settings,**layout,"selected":result.selected,"export":choices,
+                  "oriented_pixel_sizes_um":calibration}
+        (root/"settings.json").write_text(json.dumps(config,indent=2,allow_nan=False),encoding="utf8")
+        checkpoint()
+        if path.exists() or path.is_symlink():
+            raise FileExistsError(f"Choose a new output directory: {path}")
+        root.rename(path)
+        progress("Export complete",total,total)
+    return path
