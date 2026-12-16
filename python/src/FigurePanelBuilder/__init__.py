@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False):
+def _read(source, axes, recursive=False, calibration=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -47,11 +47,14 @@ def _read(source, axes, recursive=False):
         raise ValueError("No TIFF images found")
     for path in paths:
         with tifffile.TiffFile(path) as tif:
-            if len(tif.series) != 1:
-                raise ValueError(f"{path.name}: select a single series and pass it as an array")
-            s = tif.series[0]
-            name = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
-            yield name, s.asarray(), axes or s.axes
+            from .calibration import pixel_pair
+            base = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
+            for index, series in enumerate(tif.series):
+                name = base if len(tif.series)==1 else f"{base}#series={index+1}"
+                pair = pixel_pair(tif,index)
+                if calibration is not None and pair:
+                    calibration[name] = pair
+                yield name, series.asarray(), axes or series.axes
 
 
 def _project(a, axes, projection):
@@ -167,7 +170,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     images, records = {}, []
     counts = {}
     labels = None
-    for name, a, order in _read(source, axes, recursive):
+    calibration = {}
+    for name, a, order in _read(source, axes, recursive, calibration):
         planes = _project(a, order, projection)
         if labels is None:
             labels = ([f"Channel {j+1}" for j in range(len(planes))]
@@ -237,7 +241,7 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     data["high"] = data.channel.map({k:v[1] for k,v in limits.items()})
     settings = dict(version=__version__, projection=projection, percentiles=list(percentiles),
                     brightest_percent=brightest_percent, selection=selection, axes=axes,
-                    channels=labels, ranges=limits)
+                    channels=labels, ranges=limits, embedded_pixel_sizes_um=calibration)
     return PanelResult(data, limits, selected, settings, images)
 
 

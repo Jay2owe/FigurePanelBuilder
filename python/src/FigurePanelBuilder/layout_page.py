@@ -162,14 +162,18 @@ class LayoutPage:
         dialog.setWindowTitle("Edit calibration")
         dialog.resize(560,380)
         box = W.QVBoxLayout(dialog)
-        box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank to use the shared pixel size."))
+        box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank for the shared size or embedded metadata."))
         grid = table("Source", "Width (µm)", "Height (µm)")
         names = list(self.base.images)
         grid.setRowCount(len(names))
         for i,name in enumerate(names):
             grid.setItem(i,0,cell(name,False))
             for j,value in enumerate(self.calibration.get(name,("","")),1):
-                grid.setItem(i,j,cell(value))
+                entry = cell(value)
+                embedded = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
+                if embedded:
+                    entry.setToolTip(f"Embedded size {embedded[j-1]:g} µm/px")
+                grid.setItem(i,j,entry)
         box.addWidget(grid)
         warning = label("")
         box.addWidget(warning)
@@ -194,15 +198,24 @@ class LayoutPage:
         dialog.exec()
         dialog.deleteLater()
 
+    def calibration_pair(self,name):
+        pair = self.calibration.get(name)
+        if not pair and self.pixel.text().strip():
+            size = float(self.pixel.text())
+            if not isfinite(size) or size<=0:
+                raise ValueError("Enter a positive pixel size in Layout.")
+            pair = (size,size)
+        if not pair:
+            pair = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
+        if pair and self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose"):
+            return pair[::-1]
+        return pair
+
     def pixel_sizes(self, selected):
         values = {}
         for name in selected:
-            if name in self.calibration:
-                swap = self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose")
-                values[name] = self.calibration[name][int(swap)]
-            else:
-                try:
-                    values[name] = float(self.pixel.text())
-                except ValueError:
-                    raise ValueError(f"Set the pixel size for {name} in Layout.") from None
+            pair = self.calibration_pair(name)
+            if not pair:
+                raise ValueError(f"Set the pixel size for {name} in Layout.")
+            values[name] = pair[0]
         return values

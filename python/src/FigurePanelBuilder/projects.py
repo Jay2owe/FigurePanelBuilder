@@ -68,6 +68,8 @@ def load_project_file(state,source):
     result = _analyze(demo() if source is None else source,recursive=state["recursive"],
                       projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
                       channels=["Nuclei","Signal"] if source is None else None)
+    if state.get("embedded",{})!=result.settings.get("embedded_pixel_sizes_um",{}):
+        raise ValueError("Source pixel calibration changed. Restore the original metadata.")
     if fingerprints(result)!=state["fingerprints"]:
         raise ValueError("Source images changed. Restore the original pixels, file names and axes.")
     n = len(result.ranges)

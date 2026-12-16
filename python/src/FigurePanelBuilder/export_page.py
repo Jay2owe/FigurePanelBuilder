@@ -1,6 +1,5 @@
 """Export controls mirror the final step of the Fiji wizard."""
 from functools import partial
-from math import isfinite
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -178,15 +177,9 @@ class ExportPage:
             raise FileExistsError("Choose a new output folder.")
         calibration = {}
         for name in self.result.images:
-            pair = self.calibration.get(name)
-            if not pair and self.pixel.text().strip():
-                size = float(self.pixel.text())
-                if not isfinite(size) or size<=0:
-                    raise ValueError("Check the pixel size in Layout.")
-                pair = (size,size)
+            pair = self.calibration_pair(name)
             if pair:
-                swap = self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose")
-                calibration[name] = pair[::-1] if swap else pair
+                calibration[name] = pair
         chart = chart_image(self.result) if choices["records"] else None
         self.cancelling = Event()
         self.open_output.setEnabled(False)

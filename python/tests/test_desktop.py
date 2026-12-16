@@ -445,3 +445,34 @@ def test_reopen_project_and_refuse_changed_source(app,tmp_path,monkeypatch):
         assert w.base is current
     finally:
         w.close()
+
+
+def test_calibrated_series_and_rotated_scale_bars(app,tmp_path):
+    file = tmp_path/"Mouse.ome.tif"
+    with tifffile.TiffWriter(file,ome=True) as writer:
+        for i in range(2):
+            writer.write(np.arange(120*160,dtype=np.uint16).reshape(120,160)+i,
+                         metadata={"axes":"YX","PhysicalSizeX":500,"PhysicalSizeXUnit":"nm",
+                                   "PhysicalSizeY":1.0,"PhysicalSizeYUnit":"µm"})
+    w = fpb.launch(file)
+    try:
+        ready(w)
+        names = ["Mouse.ome.tif#series=1","Mouse.ome.tif#series=2"]
+        assert list(w.base.images)==names
+        assert w.show_bar.isChecked()
+        assert w.calibration_pair(names[0])==[.5,1.]
+        w.mode.setCurrentIndex(0)
+        w.steps[3].click()
+        w.orient(names[0],"rotate-right")
+        ready(w)
+        assert w.options["pixel_size_um"]=={names[0]:1.,names[1]:.5}
+        w.calibration[names[1]]=(2.,3.)
+        assert w.calibration_pair(names[1])==(2.,3.)
+    finally:
+        w.close()
+    path = tmp_path/"imagej.tif"
+    tifffile.imwrite(path,np.ones((120,160),np.uint8),imagej=True,
+                     resolution=(2,4),resolutionunit="NONE",metadata={"unit":"um"})
+    assert fpb.analyze(path).settings["embedded_pixel_sizes_um"]=={"imagej.tif":[.5,.25]}
+    tifffile.imwrite(path,np.ones((120,160),np.uint8),resolution=(300,300),resolutionunit="INCH")
+    assert not fpb.analyze(path).settings["embedded_pixel_sizes_um"]

@@ -31,6 +31,7 @@ class Projects:
                     source=str(Path(self.source).resolve()) if kind=="files" else "",
                     axes=self.active_input[0],projection=PROJECTIONS[self.active_input[1]],
                     recursive=self.recursive.isChecked(),fingerprints=fingerprints(self.base),
+                    embedded=self.base.settings.get("embedded_pixel_sizes_um",{}),
                     metadata=metadata,channels=channels,statistic=stat,
                     channel_order=[header.logicalIndex(i) for i in range(header.count())],
                     mode=self.mode.currentIndex(),manual=[name for i,name in enumerate(names)
