@@ -147,24 +147,34 @@ class MetadataPage:
 
     def choose_sources(self,source,reload,report):
         counts,copies = report
+        original_count = len(counts)
+        if copies:
+            counts = dict(counts)
+            counts[-1] = copies
+            report = counts,copies
         self.source_sets.clear()
         self.source_sets.addItem("Choose a set of images…",None)
         for count,names in sorted(counts.items()):
             title = (f"{count} channel" + ("s" if count!=1 else "")) if count else "Microscope containers"
+            if count==-1:
+                title = "RGB copies only"
             self.source_sets.addItem(f"{title} ({len(names)})",count)
             self.source_sets.setItemData(self.source_sets.count()-1,"\n".join(names),Qt.ToolTipRole)
         notice = []
         if copies:
             notice.append("Left out one flattened colour copy." if len(copies)==1 else
                           f"Left out {len(copies)} flattened colour copies.")
-        if len(counts)>1:
+        if original_count>1:
             notice.append("Load images with matching channel counts.")
-        self.source_notice.setText(" ".join(notice))
+        self.screening_text = " ".join(notice)
+        self.source_notice.setText(self.screening_text)
         self.source_notice.setToolTip("\n".join(copies))
         self.source_sets.setVisible(len(counts)>1)
         self.screening.setVisible(bool(notice))
         self.source_report = report
         selected = self.source_sets.findData(self.active_set) if reload and self.active_set is not None else -1
+        if selected<1 and original_count==1:
+            selected = self.source_sets.findData(next(key for key in counts if key!=-1))
         if len(counts)==1:
             selected = 1
         self.source_sets.setCurrentIndex(max(0,selected))

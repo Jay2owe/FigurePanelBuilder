@@ -17,13 +17,13 @@ The editor opens with two groups of three synthetic images. **Use demo** reloads
 
 ![The Images screen shows which files are included and their group, subject and section](desktop-images.png)
 
-- Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. If the folder includes different channel counts, choose a matching set above the table. Check that its channels are in the same order. The app leaves out flattened colour copies. Hover over the notice to see which files were skipped. Separate series in one TIFF appear as separate entries.
+- Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. If the folder includes different channel counts, choose a matching set above the table. Check that its channels are in the same order. When original files are present, the app leaves out flattened colour copies by default. Hover over the notice to see which files were skipped. Separate series in one TIFF appear as separate entries.
 - Tick **Inspect images** and select a row to view its merged channels. Clear the checkbox to return to the full table.
 - **Group** identifies the condition. Give several sections from one individual the same **Subject**. Use **Section** to distinguish them. Double-click a cell to correct it. To change several rows, select them and use **Bulk edit**.
 - For names such as `Control_S1_02.tif`, split on `_` and assign **Group**, **Subject**, **Section** in order. **Subfolder** uses the enclosing folder as the group. For irregular names use **Advanced…** or **Import CSV**.
 - **Export CSV** gives you a template. Keep one row for every file including the extension, subfolder and series suffix where shown. The required columns are `File` (or `image`), `Group` and `Subject`. Optional columns are `Section` and `Use` (`yes` or `no`).
 
-The desktop reader accepts grayscale TIFF, PNG, JPEG, BMP and GIF images. Use the original channel data for measurements. A colour merge cannot recover separate fluorescence channels. For time series the desktop uses the first time point.
+The desktop reader accepts grayscale TIFF, PNG, JPEG, BMP and GIF images. Use the original channel data for measurements. Choose **RGB copies only** to view flattened red, green and blue pictures separately. If only colour copies are present, the editor opens them directly. Their values measure displayed colour intensities. They cannot recover the original fluorescence channels. The measurements table and exported methods identify these inputs. For time series the desktop uses the first time point.
 
 For LIF, CZI, ND2, OIB, OIF and LSM containers, install Java and point the `FIJI_HOME` environment variable at your Fiji.app folder. Alternatively set `BIOFORMATS_JAR` to the full path of a standalone `bioformats_package.jar`. Install the optional reader in the same environment as the editor.
 

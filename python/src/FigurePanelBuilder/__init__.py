@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None, palettes=None):
+def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None, palettes=None, colour_copies=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -52,7 +52,10 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
     for path in paths:
         base = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
         if path.suffix.lower() in RASTER:
-            yield base,raster(path),axes or "YX"
+            array = raster(path,desktop=desktop)
+            if array.ndim==3:
+                colour_copies.add(base)
+            yield base,array,"CYX" if array.ndim==3 else (axes or "YX")
             continue
         if path.suffix.lower() in MICROSCOPE:
             from ._bioformats import read_series
@@ -81,9 +84,13 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
                 if calibration is not None and pair:
                     calibration[name] = pair
                 order = axes or series.axes
-                if desktop and "S" in series.axes and series.shape[series.axes.index("S")] in (3,4):
-                    raise ValueError(f"{name} is an RGB picture. Choose original grayscale channel images.")
                 array = series.asarray()
+                if desktop and "S" in series.axes and series.shape[series.axes.index("S")] in (3,4):
+                    if "C" in series.axes:
+                        raise ValueError(f"{name} has both colour samples and channel planes. Choose the original channel images.")
+                    colour_copies.add(name)
+                    order = series.axes.replace("S","C")
+                    array = array.take([0,1,2],axis=order.index("C"))
                 if desktop and "T" in order:
                     axis = order.index("T")
                     if frames is not None and array.shape[axis]>1:
@@ -214,7 +221,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     counts = {}
     labels = None
     calibration, frames, palettes = {}, {}, {}
-    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None):
+    colour_copies = set()
+    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None, colour_copies):
         if source_names is not None and name not in source_names and name.partition("#series=")[0] not in source_names:
             continue
         planes = _project(a, order, projection)
@@ -289,6 +297,11 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     settings = dict(version=__version__, projection=projection, percentiles=list(percentiles),
                     brightest_percent=brightest_percent, selection=selection, axes=axes,
                     channels=labels, ranges=limits, embedded_pixel_sizes_um=calibration)
+    if colour_copies:
+        if colour_copies!=set(images):
+            raise ValueError("Open colour copies separately from original channel images.")
+        settings["colour_copies"] = True
+        data["source_type"] = "Flattened RGB"
     if palettes:
         settings["imagej_palettes"] = palettes
     if frames:

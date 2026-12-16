@@ -264,11 +264,14 @@ class Rail(W.QFrame):
         line = W.QHBoxLayout()
         for c in (1,2):
             field = W.QLineEdit()
-            field.setMinimumWidth(38)
+            field.setStyleSheet("QLineEdit { padding: 3px 2px; font-size: 12px; }")
+            field.setMinimumWidth(field.fontMetrics().horizontalAdvance("65535")+12)
             field.editingFinished.connect(self.commit)
             self.edits.append(field)
             line.addWidget(field)
         auto = W.QPushButton("Auto")
+        auto.setStyleSheet("QPushButton { padding: 3px; font-size: 12px; }")
+        line.setSpacing(2)
         auto.clicked.connect(lambda: self.set_limits(self.lo,self.hi))
         line.addWidget(auto)
         box.addLayout(line)
@@ -496,7 +499,10 @@ class ChoicePage:
         self.show_picks()
         self.fill_grid()
         self.status.setStyleSheet("")
-        self.status.setText(f"{len(result.selected)} selected   ·   Click a section to select it. Click a channel name to compare picks.")
+        if result.settings.get("colour_copies"):
+            self.status.setText("Flattened RGB picture. Values measure display colours only. Use original images for fluorescence measurements.")
+        else:
+            self.status.setText(f"{len(result.selected)} selected   ·   Click a section to select it. Click a channel name to compare picks.")
 
     def fill_grid(self):
         from .desktop import button, cell
@@ -512,7 +518,7 @@ class ChoicePage:
             grid.setColumnCount(len(titles)+2)
             grid.setHorizontalHeaderLabels(["Section",*titles,"Rotate"])
             header = grid.horizontalHeader()
-            header.setMinimumSectionSize(86)
+            header.setMinimumSectionSize(54)
             for col, size in ((0,100),(len(titles)+1,92)):
                 header.setSectionResizeMode(col,W.QHeaderView.Fixed)
                 grid.setColumnWidth(col,size)

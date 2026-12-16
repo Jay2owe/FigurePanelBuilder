@@ -436,6 +436,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 self.active_set = None
         else:
             self.active_set = self.source_sets.currentData()
+            self.source_notice.setText("Showing flattened RGB colour copies only." if self.active_set==-1 else self.screening_text)
         chosen = report[0][self.active_set] if report else None
         def read():
             def progress(name, planes, count):
@@ -870,7 +871,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.summary.setText(f"{count} selected across all groups   ·   {panels} output panels")
         self.file_summary()
         self.status.setStyleSheet("")
-        if result.settings.get("first_frame_only"):
+        if result.settings.get("colour_copies"):
+            self.status.setText("Flattened RGB picture. Values measure display colours only. Use original images for fluorescence measurements.")
+        elif result.settings.get("first_frame_only"):
             self.status.setText("Time series detected. Only the first time point is included.")
         else:
             self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open an image or folder to use your data.")

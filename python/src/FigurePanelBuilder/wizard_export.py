@@ -41,11 +41,13 @@ def save_records(root, result, records, chart):
     manifest = pd.DataFrame(records)
     manifest.to_csv(root/"manifest.csv",index=False)
     manifest.to_csv(support/"manifest.csv",index=False)
+    source_note = ("Source values are flattened RGB display intensities. Original fluorescence channels cannot be recovered. "
+                   if result.settings.get("colour_copies") else "")
     if result.settings.get("quick_grid"):
         data = result.measurements.drop_duplicates("image")
         data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)
         (support/"methods.txt").write_text(
-            f"FigurePanelBuilder {result.settings['version']} Quick grid included every enabled image. "
+            source_note + f"FigurePanelBuilder {result.settings['version']} Quick grid included every enabled image. "
             "Numbers identify images in source order. No group comparison or representative "
             "selection was performed. Shared channel limits used the 0.1 and 99.9 percentiles "
             "of included images. Exported panels contain display-adjusted RGB values.\n",encoding="utf8")
@@ -60,7 +62,7 @@ def save_records(root, result, records, chart):
     metric = (f"mean of the brightest {settings['brightest_percent']:g}% of pixels"
               if "guiding_value" not in result.measurements else f"imported column {metric}")
     (support/"methods.txt").write_text(
-        f"FigurePanelBuilder {settings['version']} used {settings['projection']} projection for depth stacks. "
+        source_note + f"FigurePanelBuilder {settings['version']} used {settings['projection']} projection for depth stacks. "
         f"Selection mode was {settings['selection']}. The guiding statistic was the {metric}. "
         "Each point represents one included section. Scores use the mean and sample standard deviation "
         "across all included sections within a channel. Constant or single values have score zero. "

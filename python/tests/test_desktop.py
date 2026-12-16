@@ -883,6 +883,40 @@ def test_mixed_folder_choose_channels_and_exclude_flattened_copies(app,tmp_path)
         w.close()
 
 
+def test_rgb_copies_stay_separate_from_original_measurements(app,tmp_path):
+    folder = tmp_path/"copies"
+    folder.mkdir()
+    plane = np.arange(80*80,dtype=np.uint8).reshape(80,80)
+    rgb = np.stack([plane,255-plane,plane//2],axis=2)
+    tifffile.imwrite(folder/"A_M1.tif",plane)
+    tifffile.imwrite(folder/"A_RGB.tif",rgb,photometric="rgb")
+    Image.fromarray(rgb).save(folder/"B_Merge.png")
+    w = fpb.launch(folder)
+    try:
+        ready(w)
+        assert list(w.result.images)==["A_M1.tif"]
+        index = w.source_sets.findData(-1)
+        w.source_sets.setCurrentIndex(index)
+        w.source_sets.activated.emit(index)
+        ready(w)
+        assert list(w.result.ranges)==["Red","Green","Blue"]
+        assert w.options["colors"]==["#ff0000","#00ff00","#0000ff"]
+        assert set(w.result.images)=={"A_RGB.tif","B_Merge.png"}
+        for planes in w.result.images.values():
+            assert np.array_equal(planes,rgb.transpose(2,0,1))
+        assert "Flattened RGB" in w.status.text()
+        w.steps[4].click()
+        ready(w)
+        output = tmp_path/"output"
+        w.destination.setText(str(output))
+        w.next.click()
+        ready(w)
+        assert "flattened RGB" in (output/"Supporting files"/"methods.txt").read_text(encoding="utf8")
+        assert "Flattened RGB" in (output/"measurements.csv").read_text(encoding="utf8")
+    finally:
+        w.close()
+
+
 def test_four_channels_scroll_without_overlap(app):
     w = fpb.launch({"G_S1":np.arange(4*40*60,dtype=np.uint16).reshape(4,40,60)})
     try:
@@ -891,6 +925,7 @@ def test_four_channels_scroll_without_overlap(app):
         w.steps[2].click()
         ready(w)
         assert len(w.rails)==4
+        assert w.grid.horizontalScrollBar().maximum()==0
         for rail in w.rails:
             assert rail.histogram.geometry().bottom()<rail.sliders[0].geometry().top()
             assert rail.edits[0].geometry().bottom()<rail.height()

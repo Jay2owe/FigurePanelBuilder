@@ -71,9 +71,11 @@ def color_copy(image):
     return image.mode not in {"1","L","I","I;16","I;16L","I;16B"}
 
 
-def raster(path):
+def raster(path, *, desktop=False):
     with Image.open(path) as image:
         if color_copy(image):
+            if desktop:
+                return np.asarray(image.convert("RGB")).transpose(2,0,1)
             raise ValueError(f"{path.name} is a colour picture. Choose original grayscale channel images.")
         if image.mode=="P":
             image = image.convert("L")

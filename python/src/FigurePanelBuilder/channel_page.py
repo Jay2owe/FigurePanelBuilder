@@ -126,10 +126,15 @@ class ChannelPage:
         detected = self.base.settings.get("imagej_palettes",{}).get(next(iter(self.base.images)),[])
         if len(detected)!=len(names):
             detected = [None]*len(names)
-        if any(detected):
+        copies = self.base.settings.get("colour_copies",False)
+        if copies:
+            detected = ["#ff0000","#00ff00","#0000ff"]
+            self.detected.setText("Flattened RGB picture. Red, green and blue intensities cannot recover the original channels.")
+        elif any(detected):
             self.detected.setText(self.detected.text()+" · Colours from ImageJ")
         for j, name in enumerate(names):
-            self.channels.setItem(j,0,cell(name if self.source is None else f"C{j+1}"))
+            title = name if self.source is None else f"C{j+1}"
+            self.channels.setItem(j,0,cell(("Red","Green","Blue")[j] if copies else title))
             enabled = cell(f"C{j+1}",False)
             enabled.setCheckState(Qt.Checked)
             self.channels.setItem(j,4,enabled)
