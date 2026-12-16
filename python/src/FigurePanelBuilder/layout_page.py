@@ -1,0 +1,208 @@
+"""Group placement, headings, annotations and per-source calibration."""
+from math import isfinite
+from PySide6 import QtWidgets as W
+from PySide6.QtCore import QSignalBlocker
+
+CORNERS = ["Bottom right", "Bottom left", "Top left", "Top right"]
+
+
+class LayoutPage:
+    def build_layout(self):
+        from .desktop import button, combo, row, table
+        box = self.page("Group rows", "")
+        box.setSpacing(3)
+        box.parentWidget().setStyleSheet(
+            "QPushButton, QComboBox, QSpinBox, QLineEdit { padding: 2px 4px; }"
+            "QHeaderView::section { padding: 4px; }")
+        self.rows = table("Source", "Row label", "Group", "Row")
+        self.rows.setMinimumHeight(96)
+        self.rows.verticalHeader().setDefaultSectionSize(31)
+        self.rows.horizontalHeader().setSectionResizeMode(3, W.QHeaderView.ResizeToContents)
+        self.rows.itemChanged.connect(self.changed)
+        self.rows.currentCellChanged.connect(self.pick_group)
+        box.addWidget(self.rows, 1)
+        box.addLayout(row(button("Move up", lambda:self.move_row(-1)),
+                          button("Move down", lambda:self.move_row(1)),
+                          button("Row +", lambda:self.shift_group(1)),
+                          button("Row −", lambda:self.shift_group(-1))))
+        box.addLayout(row(button("All in one row", lambda:self.group_rows(True)),
+                          button("One group per row", lambda:self.group_rows(False))))
+        self.group_name = combo([])
+        self.heading_text = W.QLineEdit()
+        self.align = combo(["Left", "Middle", "Right"])
+        self.group_name.currentTextChanged.connect(self.show_heading)
+        self.heading_text.textEdited.connect(self.edit_heading)
+        self.align.currentTextChanged.connect(self.edit_heading)
+        box.addLayout(row(W.QLabel("Group"), self.group_name, self.align))
+        box.addLayout(row(W.QLabel("Text"), self.heading_text, button("Use original",self.reset_heading)))
+        self.show_bar = W.QCheckBox("Scale bar")
+        self.show_bar.toggled.connect(self.changed)
+        self.pixel = W.QLineEdit()
+        self.length = W.QLineEdit("10")
+        self.length.setMaximumWidth(65)
+        self.bar_corner = combo(CORNERS)
+        self.bar_corner.currentIndexChanged.connect(self.changed)
+        for field in (self.pixel,self.length):
+            field.textChanged.connect(self.changed)
+        box.addLayout(row(self.show_bar, self.length, W.QLabel("µm"), self.bar_corner))
+        box.addLayout(row(W.QLabel("Pixel size (µm/px)"),self.pixel))
+        self.width_px = self.number(96,4096,260)
+        self.gap = self.number(0,160,4)
+        box.addLayout(row(W.QLabel("Panel width"),self.width_px,W.QLabel("Gap"),self.gap))
+        self.fields = {}
+        self.dialogs = {}
+        for title, settings in [
+            ("Spacing", [("margin","Outer margin",6),("row_gap","Rows",8),("group_gap","Groups",12),
+                         ("header_gap","Channel header",4),("label_gap","Subject label",6)]),
+            ("External labels", [("groups","Show group names",True),("heading","Group size",15),
+                                 ("channels","Show channel names",True),("channel","Channel size",16),
+                                 ("subjects","Show subject and section",True),("subject","Subject size",14)]),
+            ("Annotations", [("mode","Panel label",["None","Channel name","Image name","Group + subject","Custom"]),
+                             ("custom","Custom text","{channel}"),("note_corner","Label position",CORNERS[2:]+CORNERS[:2]),
+                             ("ink","Label colour",["white","black","yellow"]),("annotation_size","Label size",18),
+                             ("thickness","Bar thickness",6)])]:
+            dialog = W.QDialog(self)
+            self.dialogs[title] = dialog
+            dialog.setWindowTitle("Edit "+title.lower())
+            form = W.QFormLayout(dialog)
+            for key, label, default in settings:
+                if isinstance(default,bool):
+                    field = W.QCheckBox()
+                    field.setChecked(default)
+                    field.toggled.connect(self.changed)
+                elif isinstance(default,list):
+                    field = combo(default)
+                    field.currentIndexChanged.connect(self.changed)
+                elif isinstance(default,str):
+                    field = W.QLineEdit(default)
+                    field.textChanged.connect(self.changed)
+                    form.addRow(W.QLabel("{channel}   {image}   {group}   {subject}   {section}"))
+                else:
+                    field = self.number(0 if title=="Spacing" else 1, 9 if key=="thickness" else 128, default)
+                self.fields[key] = field
+                form.addRow(label, field)
+            form.addRow(button("Done",dialog.accept))
+        box.addLayout(row(button("Spacing…",self.dialogs["Spacing"].show),
+                          button("External labels…",self.dialogs["External labels"].show)))
+        box.addLayout(row(button("Annotations…",self.dialogs["Annotations"].show),
+                          button("Calibration…",self.calibrate)))
+        self.reset_layout()
+
+    def reset_layout(self):
+        self.headings, self.assignments, self.calibration = {}, {}, {}
+        self.group_name.clear()
+
+    def pick_group(self, i, *_):
+        item = self.rows.item(i,2)
+        if item:
+            self.group_name.setCurrentText(item.text())
+
+    def show_heading(self, group):
+        title, align = self.headings.get(group, (group, "Left"))
+        self.heading_text.setText(title)
+        with QSignalBlocker(self.align):
+            self.align.setCurrentText(align)
+
+    def reset_heading(self):
+        group = self.group_name.currentText()
+        self.headings.pop(group, None)
+        self.show_heading(group)
+        self.changed()
+
+    def edit_heading(self, *_):
+        group = self.group_name.currentText()
+        if group:
+            self.headings[group] = (self.heading_text.text(), self.align.currentText())
+            self.changed()
+
+    def shift_group(self, delta):
+        group = self.group_name.currentText()
+        if group in self.assignments:
+            self.assignments[group] = max(1,self.assignments[group]+delta)
+            self.changed()
+
+    def group_rows(self, together):
+        self.assignments = {self.group_name.itemText(i): 1 if together else i+1
+                            for i in range(self.group_name.count())}
+        self.changed()
+
+    def arrangement(self, data, selected):
+        from .desktop import cell
+        mapping = data.set_index("image").group.to_dict()
+        groups = list(dict.fromkeys(str(mapping[n]) for n in selected))
+        if groups != [self.group_name.itemText(i) for i in range(self.group_name.count())]:
+            self.group_name.clear()
+            self.group_name.addItems(groups)
+            self.pick_group(self.rows.currentRow())
+        for i, group in enumerate(groups):
+            self.assignments.setdefault(group, i+1)
+        for i,name in enumerate(selected):
+            group = str(mapping[name])
+            self.rows.setItem(i,2,cell(group,False))
+            self.rows.setItem(i,3,cell(self.assignments[group],False))
+        design = {}
+        for key, field in self.fields.items():
+            if isinstance(field,W.QCheckBox):
+                design[key] = field.isChecked()
+            elif isinstance(field,W.QSpinBox):
+                design[key] = field.value()
+            elif isinstance(field,W.QComboBox):
+                design[key] = field.currentText()
+            else:
+                design[key] = field.text()
+        design["annotation"] = ["","{channel}","{image}","{group} {subject}",design["custom"]][self.fields["mode"].currentIndex()]
+        return dict(design, rows={g:self.assignments[g] for g in groups},
+                    headings={g:self.headings[g] for g in groups if g in self.headings},
+                    bar_corner=self.bar_corner.currentText(),
+                    calibration={n:self.calibration[n] for n in selected if n in self.calibration})
+
+    def calibrate(self):
+        from .desktop import button, cell, label, row, table
+        dialog = W.QDialog(self)
+        dialog.setWindowTitle("Edit calibration")
+        dialog.resize(560,380)
+        box = W.QVBoxLayout(dialog)
+        box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank to use the shared pixel size."))
+        grid = table("Source", "Width (µm)", "Height (µm)")
+        names = list(self.base.images)
+        grid.setRowCount(len(names))
+        for i,name in enumerate(names):
+            grid.setItem(i,0,cell(name,False))
+            for j,value in enumerate(self.calibration.get(name,("","")),1):
+                grid.setItem(i,j,cell(value))
+        box.addWidget(grid)
+        warning = label("")
+        box.addWidget(warning)
+
+        def apply():
+            values = {}
+            for i,name in enumerate(names):
+                pair = [grid.item(i,j).text().strip() for j in (1,2)]
+                if any(pair):
+                    try:
+                        numbers = tuple(map(float,pair))
+                        if not all(isfinite(x) and x>0 for x in numbers):
+                            raise ValueError
+                    except ValueError:
+                        warning.setText(f"Enter two positive pixel sizes for {name}.")
+                        return
+                    values[name] = numbers
+            self.calibration = values
+            self.changed()
+            dialog.accept()
+        box.addLayout(row(button("Cancel",dialog.reject),button("Apply",apply,True)))
+        dialog.exec()
+        dialog.deleteLater()
+
+    def pixel_sizes(self, selected):
+        values = {}
+        for name in selected:
+            if name in self.calibration:
+                swap = self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose")
+                values[name] = self.calibration[name][int(swap)]
+            else:
+                try:
+                    values[name] = float(self.pixel.text())
+                except ValueError:
+                    raise ValueError(f"Set the pixel size for {name} in Layout.") from None
+        return values

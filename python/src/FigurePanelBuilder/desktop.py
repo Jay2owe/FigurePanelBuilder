@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from . import _analyze, demo, _select
 from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
+from .layout_page import LayoutPage
 from .chooser import ChoicePage, prepare
 from .layout import PALETTE
 from .preview import Browser, first_look
@@ -128,12 +129,22 @@ class Preview(QGraphicsView):
 
     def zoom(self, index=None):
         if index is not None:
-            self.factor = (0, .5, 1, 2)[index]
+            self.factor = (0, .5, 1, 1.5, 2)[index]
         self.resetTransform()
         if self.factor:
             self.scale(self.factor, self.factor)
         elif not self.sceneRect().isEmpty():
             self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+
+    def wheelEvent(self, event):
+        if event.modifiers() & Qt.ControlModifier and not self.sceneRect().isEmpty():
+            self.factor = min(8,max(.05,self.transform().m11()*1.2**(event.angleDelta().y()/120)))
+            self.zoom()
+            self.zoom_box.setCurrentIndex(-1)
+            self.zoom_box.setPlaceholderText(f"{self.factor:.0%}")
+            event.accept()
+        else:
+            super().wheelEvent(event)
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
@@ -141,7 +152,7 @@ class Preview(QGraphicsView):
             self.zoom()
 
 
-class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
+class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, QWidget):
     reading = Signal(str, int, object)
 
     def __init__(self, source=None):
@@ -201,8 +212,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
         view.addLayout(row(self.view_title, self.focus_image, self.group_filter))
         view.addWidget(self.preview, 1)
         self.summary = label("")
-        zoom = combo(["Fit", "50%", "100%", "200%"])
-        zoom.currentIndexChanged.connect(self.preview.zoom)
+        zoom = combo(["Fit", "50%", "100%", "150%", "200%"])
+        self.preview.zoom_box = zoom
+        zoom.currentIndexChanged.connect(lambda i: self.preview.zoom(i) if i >= 0 else None)
         bar = QHBoxLayout()
         bar.addWidget(self.summary, 1)
         bar.addWidget(QLabel("Zoom"))
@@ -263,27 +275,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
 
         self.build_chooser()
 
-        box = self.page("Layout and labels", "Double-click a row label to annotate the figure. Select a row to change its position.")
-        self.rows = table("Source","Row label")
-        self.rows.itemChanged.connect(self.changed)
-        box.addWidget(self.rows,1)
-        box.addLayout(row(button("Move up", lambda:self.move_row(-1)),
-                          button("Move down", lambda:self.move_row(1))))
-        form = QFormLayout()
-        self.width_px = self.number(96,4096,320)
-        self.gap = self.number(0,160,8)
-        form.addRow("Panel width (px)", self.width_px)
-        form.addRow("Gap (px)", self.gap)
-        self.show_bar = QCheckBox("Draw scale bars")
-        self.show_bar.toggled.connect(self.changed)
-        form.addRow(self.show_bar)
-        self.pixel = QLineEdit()
-        self.length = QLineEdit("10")
-        for field in (self.pixel,self.length):
-            field.textChanged.connect(self.changed)
-        form.addRow("Pixel size (µm/px)", self.pixel)
-        form.addRow("Bar length (µm)", self.length)
-        box.addLayout(form)
+        self.build_layout()
 
         box = self.page("Export figure", "Choose a new folder. Existing files and folders are never replaced.")
         self.destination = QLineEdit()
@@ -458,6 +450,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
         self.source_label.setToolTip(str(source) if isinstance(source, (str, Path)) else self.source_label.text())
         names = list(result.images)
         self.order = names.copy()
+        self.reset_layout()
         self.captions = dict(zip(names,names))
         self.meta.setRowCount(len(names))
         self.picks.setRowCount(len(names))
@@ -545,7 +538,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
         a,b = (self.order.index(self.rows.item(k,0).text()) for k in (i,j))
         self.order[a],self.order[b] = self.order[b],self.order[a]
         self.updating = True
-        for col in range(2):
+        left, right = (self.rows.item(k,2).text() for k in (i,j))
+        if left != right:
+            self.assignments[left], self.assignments[right] = self.assignments[right], self.assignments[left]
+        for col in range(4):
             first = self.rows.takeItem(i,col)
             self.rows.setItem(i,col,self.rows.takeItem(j,col))
             self.rows.setItem(j,col,first)
@@ -696,11 +692,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, QWidget):
         enabled = self.show_bar.isChecked()
         self.pixel.setEnabled(enabled)
         self.length.setEnabled(enabled)
-        if enabled and not self.pixel.text().strip():
-            raise ValueError("Enter the horizontal pixel size in Layout before using a scale bar.")
+        design = self.arrangement(data, selected)
         options = dict(colors=colors,merge=self.merge.isChecked(),gap=self.gap.value(),
                        dpi=self.dpi.value(),panel_width=self.width_px.value(),
-                       pixel_size_um=float(self.pixel.text()) if enabled else None,
+                       design=design, pixel_size_um=self.pixel_sizes(selected) if enabled else None,
                        scale_bar_um=float(self.length.text()) if enabled else None,
                        row_labels={n:self.captions[n] for n in selected})
         settings = dict(self.base.settings,channels=list(limits),ranges=limits,selection=mode)

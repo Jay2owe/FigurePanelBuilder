@@ -255,3 +255,54 @@ def test_failed_open_disables_export(app,tmp_path):
     ready(w)
     assert w.result.selected==["Control_S1","Treated_S2"]
     w.close()
+
+
+def test_layout_controls_change_figure(app, tmp_path):
+    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtTest import QTest
+
+    w = fpb.launch()
+
+    def click(text):
+        button = next(b for b in w.pages.currentWidget().findChildren(QPushButton)
+                      if b.text() == text)
+        assert button.visibleRegion().contains(button.rect().center()), text
+        QTest.mouseClick(button, Qt.LeftButton)
+        ready(w)
+
+    try:
+        ready(w)
+        w.resize(895,615)
+        QTest.mouseClick(w.steps[3], Qt.LeftButton)
+        ready(w)
+        initial = w.preview.sceneRect()
+        click("All in one row")
+        assert w.preview.sceneRect().width() > initial.width()
+        assert w.preview.sceneRect().height() < initial.height()
+        first, second = [box for _,box in w.preview.areas]
+        assert first[1] == second[1] and first[2] < second[0]
+        click("One group per row")
+        assert w.preview.sceneRect() == initial
+        w.heading_text.selectAll()
+        QTest.keyClicks(w.heading_text, "Test group")
+        w.align.setCurrentText("Right")
+        ready(w)
+        for name in ("Spacing","External labels","Annotations"):
+            click(name + "…")
+            assert w.dialogs[name].isVisible()
+            w.dialogs[name].close()
+        before = w.preview.scene().items()[0].pixmap().toImage()
+        w.fields["mode"].setCurrentText("Channel name")
+        w.bar_corner.setCurrentText("Bottom left")
+        ready(w)
+        assert w.preview.scene().items()[0].pixmap().toImage() != before
+        output = w.result.export(tmp_path/"grouped", **w.options)
+        svg = (output/"figure.svg").read_text(encoding="utf8")
+        assert "Test group" in svg and svg.count(">Nuclei</text>") == 4
+        assert Image.open(output/"figure.png").size == (initial.width(), initial.height())
+        name = w.result.selected[0]
+        w.calibration[name] = (.25,.75)
+        w.orientations[name] = "rotate-right"
+        assert w.pixel_sizes([name])[name] == .75
+    finally:
+        w.close()

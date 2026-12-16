@@ -135,17 +135,17 @@ class PanelResult:
         return self.measurements.to_csv(path, index=False)
 
     def render(self, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
-               panel_width=320, gap=8, dpi=300, row_labels=None):
+               panel_width=320, gap=8, dpi=300, row_labels=None, design=None):
         """Return a Pillow RGB preview without writing files."""
         from .layout import compose
-        return compose(self, colors, merge, pixel_size_um, scale_bar_um, panel_width, gap, dpi, row_labels)[0]
+        return compose(self, colors, merge, pixel_size_um, scale_bar_um, panel_width, gap, dpi, row_labels, design=design)[0]
 
     def export(self, output, *, colors=None, merge=True, pixel_size_um=None, scale_bar_um=None,
-               panel_width=320, gap=8, dpi=300, row_labels=None):
+               panel_width=320, gap=8, dpi=300, row_labels=None, design=None):
         """Write the figure and reproducibility files to a new directory."""
         from .layout import compose, write
         return write(self, Path(output), compose(self, colors, merge, pixel_size_um,
-                                               scale_bar_um, panel_width, gap, dpi, row_labels))
+                                               scale_bar_um, panel_width, gap, dpi, row_labels, design=design))
 
 
 def analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
@@ -244,14 +244,14 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
 def run_pipeline(source, output=None, *, axes=None, channels=None, metadata=None,
                  projection="max", percentiles=(0.1, 99.9), ranges=None, selection="all",
                  brightest_percent=1, colors=None, merge=True, pixel_size_um=None,
-                 scale_bar_um=None, panel_width=320, gap=8, dpi=300, row_labels=None):
+                 scale_bar_um=None, panel_width=320, gap=8, dpi=300, row_labels=None, design=None):
     """Measure the cohort, select sections, and optionally export a labelled grid."""
     result = analyze(source, axes=axes, channels=channels, metadata=metadata,
                      projection=projection, percentiles=percentiles, ranges=ranges,
                      selection=selection, brightest_percent=brightest_percent)
     if output is not None:
         result.export(output, colors=colors, merge=merge, pixel_size_um=pixel_size_um,
-                      scale_bar_um=scale_bar_um, panel_width=panel_width, gap=gap, dpi=dpi, row_labels=row_labels)
+                      scale_bar_um=scale_bar_um, panel_width=panel_width, gap=gap, dpi=dpi, row_labels=row_labels, design=design)
     return result
 
 
