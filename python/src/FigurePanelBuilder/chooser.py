@@ -356,6 +356,8 @@ class ChoicePage:
         listing.addWidget(self.tabs)
         self.grid = W.QTableWidget()
         self.grid.verticalHeader().hide()
+        self.grid.horizontalHeader().setStyleSheet(
+            "QHeaderView::section { padding: 6px 1px; font-size: 12px; }")
         self.grid.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
         self.grid.setHorizontalScrollMode(W.QAbstractItemView.ScrollPerPixel)
         self.grid.setVerticalScrollMode(W.QAbstractItemView.ScrollPerPixel)
@@ -516,7 +518,10 @@ class ChoicePage:
         try:
             grid.clearContents()
             grid.setColumnCount(len(titles)+2)
-            grid.setHorizontalHeaderLabels(["Section",*titles,"Rotate"])
+            headings = ["Section",*titles,"Rotate"]
+            grid.setHorizontalHeaderLabels(headings)
+            for j,heading in enumerate(headings):
+                grid.horizontalHeaderItem(j).setToolTip(heading)
             header = grid.horizontalHeader()
             header.setMinimumSectionSize(54)
             for col, size in ((0,100),(len(titles)+1,92)):
