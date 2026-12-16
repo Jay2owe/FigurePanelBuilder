@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None):
+def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None, palettes=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -68,6 +68,11 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
             continue
         with tifffile.TiffFile(path) as tif:
             from .calibration import pixel_pair
+            if palettes is not None:
+                from .sources import imagej_palette
+                palette = imagej_palette(tif)
+                if palette:
+                    palettes[base] = palette
             for index, series in enumerate(tif.series):
                 name = base if len(tif.series)==1 else f"{base}#series={index+1}"
                 if source_names is not None and name not in source_names:
@@ -208,8 +213,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     images, records = {}, []
     counts = {}
     labels = None
-    calibration, frames = {}, {}
-    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names):
+    calibration, frames, palettes = {}, {}, {}
+    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None):
         if source_names is not None and name not in source_names and name.partition("#series=")[0] not in source_names:
             continue
         planes = _project(a, order, projection)
@@ -284,6 +289,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     settings = dict(version=__version__, projection=projection, percentiles=list(percentiles),
                     brightest_percent=brightest_percent, selection=selection, axes=axes,
                     channels=labels, ranges=limits, embedded_pixel_sizes_um=calibration)
+    if palettes:
+        settings["imagej_palettes"] = palettes
     if frames:
         settings["first_frame_only"] = frames
     return PanelResult(data, limits, selected, settings, images)

@@ -741,6 +741,32 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         w.close()
 
 
+def test_imagej_tiff_colours_and_reserved_names(app,tmp_path):
+    lut = np.zeros((2,3,256),np.uint8)
+    lut[0,0,:] = np.arange(256)
+    lut[1,1:,:] = np.arange(256)
+    path = tmp_path/"G_S1.tif"
+    tifffile.imwrite(path,np.arange(2*40*40,dtype=np.uint16).reshape(2,40,40),
+                     imagej=True,metadata={"axes":"CYX","LUTs":list(lut),"mode":"composite"})
+    w = fpb.launch(path)
+    try:
+        ready(w)
+        assert w.options["colors"]==["#ff0000","#00ffff"]
+        w.steps[1].click()
+        ready(w)
+        for bad in ("Merge","mErGe","c1"):
+            w.channels.item(1,0).setText(bad)
+            w.next.click()
+            ready(w)
+            assert w.pages.currentIndex()==1 and w.result is None
+        w.channels.item(1,0).setText("Signal")
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==2 and list(w.result.ranges)==["C1","Signal"]
+    finally:
+        w.close()
+
+
 def test_calibration_edits_only_selected_images(app):
     from PySide6.QtCore import QTimer
     from PySide6 import QtWidgets as W

@@ -45,6 +45,25 @@ def inspect_folder(root,recursive,axes):
     return counts,copies
 
 
+def imagej_palette(tif):
+    """Match Fiji's channel colour rule at the brightest point of each lookup table."""
+    if not tif.is_imagej or len(tif.series)!=1:
+        return []
+    tables = (tif.imagej_metadata or {}).get("LUTs")
+    if tables is None:
+        return []
+    tables = np.asarray(tables)
+    if tables.ndim==2:
+        tables = tables[None]
+    if tables.ndim!=3 or tables.shape[1:]!=(3,256):
+        return []
+    colours = []
+    for table in tables:
+        rgb = "".join("ff" if v>=128 else "00" for v in table[:,255])
+        colours.append("#"+rgb if rgb!="000000" else None)
+    return colours
+
+
 def color_copy(image):
     if image.mode=="P":
         palette = np.array(image.getpalette() or [],dtype=np.uint8).reshape(-1,3)

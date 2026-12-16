@@ -123,6 +123,11 @@ class ChannelPage:
         self.stat_column.clear()
         self.channel_indexes = list(range(len(names)))
         self.view_planes = self.base.images
+        detected = self.base.settings.get("imagej_palettes",{}).get(next(iter(self.base.images)),[])
+        if len(detected)!=len(names):
+            detected = [None]*len(names)
+        if any(detected):
+            self.detected.setText(self.detected.text()+" · Colours from ImageJ")
         for j, name in enumerate(names):
             self.channels.setItem(j,0,cell(name if self.source is None else f"C{j+1}"))
             enabled = cell(f"C{j+1}",False)
@@ -131,7 +136,7 @@ class ChannelPage:
             palette = combo([*COLOURS,"Custom"])
             self.channels.setCellWidget(j,5,palette)
             palette.currentTextChanged.connect(partial(self.choose_colour, j))
-            self.color(j, list(COLOURS.values())[j%len(COLOURS)] if len(names)>1 else "#ffffff")
+            self.color(j, detected[j] or list(COLOURS.values())[j%len(COLOURS)])
             holder = W.QWidget()
             buttons = W.QHBoxLayout(holder)
             buttons.setContentsMargins(1,2,1,2)

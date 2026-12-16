@@ -703,8 +703,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         for j in active:
             old = source_names[j]
             name,lo,hi = [self.channels.item(j,k).text().strip() for k in range(3)]
-            if not name or name in limits:
-                raise ValueError("Give each channel a unique name.")
+            if name.casefold()=="merge":
+                raise ValueError("Merge is reserved for the combined image. Rename this channel.")
+            if not name or name.casefold() in {key.casefold() for key in limits}:
+                raise ValueError("Give each channel a unique name, ignoring case.")
             lo,hi = float(lo),float(hi)
             if not isfinite(lo) or not isfinite(hi) or hi<=lo:
                 raise ValueError(f"Check the low and high limits for {name}.")
