@@ -628,3 +628,70 @@ def test_manual_thumbnail_changes_current_picks(app):
             assert w.grid.cellWidget(1,1).selected==(count==3)
     finally:
         w.close()
+
+
+def test_grayscale_formats_and_time_series(app,tmp_path):
+    path = tmp_path/"images"
+    path.mkdir()
+    pixels = np.arange(100*100,dtype="uint8").reshape(100,100)
+    for ext in ("png","bmp","jpg","gif"):
+        Image.fromarray(pixels).save(path/("Mouse_A."+ext))
+    movie = path/"Mouse_A.tif"
+    tifffile.imwrite(movie,np.stack((pixels,255-pixels)),metadata={"axes":"TYX"},photometric="minisblack")
+    w = fpb.launch(path)
+    try:
+        ready(w)
+        assert w.result is not None,w.status.text()
+        assert w.meta.rowCount()==5
+        assert np.array_equal(w.base.images[movie.name][0],pixels)
+        assert "first time point" in w.status.text()
+        assert np.array_equal(w.base.images["Mouse_A.png"][0],pixels)
+        assert np.array_equal(w.base.images["Mouse_A.gif"][0],pixels)
+        assert w.base.settings["first_frame_only"]=={movie.name:2}
+    finally:
+        w.close()
+    rgb = tmp_path/"merge.png"
+    Image.new("RGB",(100,100),"blue").save(rgb)
+    with pytest.raises(ValueError,match="grayscale"):
+        fpb.analyze(rgb)
+
+
+def test_container_series_reach_layout(app,tmp_path,monkeypatch):
+    from FigurePanelBuilder import _bioformats
+    path = tmp_path/"Mouse_A.czi"
+    path.touch()
+    def reader(file):
+        assert file==path
+        for i in range(2):
+            yield i,2,np.full((3,2,120,160),100+i,dtype=np.uint16),dict(pixel=[.5,.25],frames=1)
+    monkeypatch.setattr(_bioformats,"read_series",reader)
+    w = fpb.launch(path)
+    try:
+        ready(w)
+        assert w.base is not None,w.status.text()
+        w.mode.setCurrentIndex(0)
+        w.steps[3].click()
+        ready(w)
+        assert len(w.preview.areas)==2,w.status.text()
+        assert w.result.selected==["Mouse_A.czi#series=1","Mouse_A.czi#series=2"]
+        assert np.all(w.result.images[w.result.selected[1]]==101)
+    finally:
+        w.close()
+
+
+@pytest.mark.skipif(not (os.environ.get("FIJI_HOME") or os.environ.get("BIOFORMATS_JAR")),
+                    reason="optional Bio-Formats runtime")
+def test_real_bioformats_bridge(tmp_path):
+    from FigurePanelBuilder._bioformats import read_series
+    pytest.importorskip("jpype")
+    path = tmp_path/"series.ome.tif"
+    data = np.arange(2*2*64*100,dtype="uint16").reshape(2,2,64,100)
+    with tifffile.TiffWriter(path,ome=True) as writer:
+        for i in range(2):
+            writer.write(data+i,photometric="minisblack",metadata={"axes":"ZCYX",
+                         "PhysicalSizeX":.44,"PhysicalSizeY":.22})
+    series = list(read_series(path))
+    assert len(series)==2
+    for i,count,array,info in series:
+        assert np.array_equal(array,data+i)
+        assert info["pixel"]==[.44,.22]

@@ -65,7 +65,7 @@ def load_project_file(state,source):
     stat = state["statistic"]
     if stat and digest(Path(stat["file"]))!=stat["sha256"]:
         raise ValueError("The guiding statistic CSV has changed. Restore the original file.")
-    result = _analyze(demo() if source is None else source,recursive=state["recursive"],
+    result = _analyze(demo() if source is None else source,recursive=state["recursive"],desktop=True,
                       projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
                       channels=["Nuclei","Signal"] if source is None else None)
     if state.get("embedded",{})!=result.settings.get("embedded_pixel_sizes_um",{}):

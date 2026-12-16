@@ -6,8 +6,9 @@ import re
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt
 
+from .sources import SUFFIXES
+
 FIELDS = ("Group", "Subject", "Section")
-SUFFIXES = (".tif", ".tiff")
 
 
 def image_stem(name):
@@ -73,12 +74,12 @@ class MetadataPage:
         from .desktop import button, combo, label, row, table
         box = self.page("", "")
         self.folder = W.QLineEdit()
-        self.folder.setPlaceholderText("Choose a folder of TIFF images")
+        self.folder.setPlaceholderText("Choose an image folder")
         self.folder.returnPressed.connect(self.load_typed_folder)
         self.recursive = W.QCheckBox("Include subfolders")
         self.recursive.clicked.connect(self.reload_folder)
         box.addLayout(row(W.QLabel("Folder"), self.folder, button("Browse", self.open_folder),
-                          self.recursive, button("Open TIFF", self.open_file),
+                          self.recursive, button("Open image", self.open_file),
                           button("Use demo", lambda: self.load(None))))
         self.strategy = W.QButtonGroup(self)
         sources = row(W.QLabel("Get labels from"))

@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False, calibration=None):
+def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -40,21 +40,47 @@ def _read(source, axes, recursive=False, calibration=None):
             a = np.asarray(a)
             yield name, a, axes or {2:"YX", 3:"CYX", 4:"ZCYX"}.get(a.ndim, "")
         return
+    from .sources import TIFF, RASTER, MICROSCOPE, SUFFIXES, raster
     root = Path(source)
     paths = [root] if root.is_file() else sorted(
-        p for p in (root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (".tif", ".tiff"))
+        p for p in (root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (SUFFIXES if desktop else TIFF))
     if not paths:
-        raise ValueError("No TIFF images found")
+        raise ValueError("No supported images found" if desktop else "No TIFF images found")
     for path in paths:
+        base = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
+        if path.suffix.lower() in RASTER:
+            yield base,raster(path),axes or "YX"
+            continue
+        if path.suffix.lower() in MICROSCOPE:
+            from ._bioformats import read_series
+            for i,count,array,info in read_series(path):
+                name = base if count==1 else f"{base}#series={i+1}"
+                if info["frames"]>1 and not desktop:
+                    raise ValueError("Select one time point and pass its channel data as an array.")
+                if frames is not None and info["frames"]>1:
+                    frames[name] = info["frames"]
+                if calibration is not None and info["pixel"]:
+                    calibration[name] = info["pixel"]
+                yield name,array,axes or "ZCYX"
+            continue
         with tifffile.TiffFile(path) as tif:
             from .calibration import pixel_pair
-            base = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
             for index, series in enumerate(tif.series):
                 name = base if len(tif.series)==1 else f"{base}#series={index+1}"
                 pair = pixel_pair(tif,index)
                 if calibration is not None and pair:
                     calibration[name] = pair
-                yield name, series.asarray(), axes or series.axes
+                order = axes or series.axes
+                if desktop and "S" in series.axes and series.shape[series.axes.index("S")] in (3,4):
+                    raise ValueError(f"{name} is an RGB picture. Choose original grayscale channel images.")
+                array = series.asarray()
+                if desktop and "T" in order:
+                    axis = order.index("T")
+                    if frames is not None and array.shape[axis]>1:
+                        frames[name] = array.shape[axis]
+                    array = array.take(0,axis=axis)
+                    order = order.replace("T","")
+                yield name, array, order
 
 
 def _project(a, axes, projection):
@@ -161,7 +187,7 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
 
 def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
              percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1,
-             progress=None, recursive=False):
+             progress=None, recursive=False, desktop=False):
     if projection not in ("max", "mean", "sum", "first"):
         raise ValueError("projection must be max, mean, sum or first")
     low, high = percentiles
@@ -170,8 +196,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     images, records = {}, []
     counts = {}
     labels = None
-    calibration = {}
-    for name, a, order in _read(source, axes, recursive, calibration):
+    calibration, frames = {}, {}
+    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames):
         planes = _project(a, order, projection)
         if labels is None:
             labels = ([f"Channel {j+1}" for j in range(len(planes))]
@@ -242,6 +268,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     settings = dict(version=__version__, projection=projection, percentiles=list(percentiles),
                     brightest_percent=brightest_percent, selection=selection, axes=axes,
                     channels=labels, ranges=limits, embedded_pixel_sizes_um=calibration)
+    if frames:
+        settings["first_frame_only"] = frames
     return PanelResult(data, limits, selected, settings, images)
 
 

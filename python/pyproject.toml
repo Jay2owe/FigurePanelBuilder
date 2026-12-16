@@ -13,6 +13,9 @@ authors = [{name = "Jamie Malcolm"}]
 requires-python = ">=3.10"
 dependencies = ["PySide6-Essentials>=6.6,<7", "numpy>=1.23", "pandas>=1.5", "Pillow>=10.1", "tifffile>=2023.1.23"]
 
+[project.optional-dependencies]
+bioformats = ["JPype1>=1.5,<2"]
+
 [project.urls]
 Homepage = "https://github.com/Jay2owe/FigurePanelBuilder"
 Documentation = "https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Python.md"

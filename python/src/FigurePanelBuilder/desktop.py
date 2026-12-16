@@ -348,12 +348,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.go(self.pages.currentIndex()+1)
 
     def open_file(self):
-        name = QFileDialog.getOpenFileName(self,"Open TIFF", "", "TIFF (*.tif *.tiff *.TIF *.TIFF)")[0]
+        from .sources import FILTER
+        name = QFileDialog.getOpenFileName(self,"Open image","",FILTER)[0]
         if name:
             self.load(Path(name))
 
     def open_folder(self):
-        name = QFileDialog.getExistingDirectory(self,"Open a folder of TIFFs")
+        name = QFileDialog.getExistingDirectory(self,"Open an image folder")
         if name:
             self.load(Path(name))
 
@@ -403,7 +404,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         def read():
             def progress(name, planes, count):
                 self.reading.emit(name, count, first_look(planes) if count==1 else None)
-            return _analyze(demo() if example else source, progress=progress, recursive=recursive,
+            return _analyze(demo() if example else source, progress=progress, recursive=recursive, desktop=True,
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
                            projection=projection)
@@ -810,7 +811,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.summary.setText(f"{count} selected across all groups   ·   {panels} output panels")
         self.file_summary()
         self.status.setStyleSheet("")
-        self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open a TIFF or folder to use your images.")
+        if result.settings.get("first_frame_only"):
+            self.status.setText("Time series detected. Only the first time point is included.")
+        else:
+            self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open an image or folder to use your data.")
 
     def start(self,work,done,message,lock=True):
         self.status.setStyleSheet("")

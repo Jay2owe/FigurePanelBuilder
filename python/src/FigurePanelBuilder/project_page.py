@@ -70,8 +70,9 @@ class Projects:
             if state["source_type"]=="files":
                 source = Path(state["source"])
                 if not source.exists():
-                    if source.suffix.lower() in (".tiff",".tif"):
-                        replacement = W.QFileDialog.getOpenFileName(self,"Locate original TIFF","","TIFF (*.tif *.tiff)")[0]
+                    from .sources import FILTER as image_filter, SUFFIXES
+                    if source.suffix.lower() in SUFFIXES:
+                        replacement = W.QFileDialog.getOpenFileName(self,"Locate original image","",image_filter)[0]
                     else:
                         replacement = W.QFileDialog.getExistingDirectory(self,"Locate original image folder")
                     if not replacement:
