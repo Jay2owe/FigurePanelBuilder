@@ -184,7 +184,7 @@ def apply_fiji(state,result,root):
                  captions=captions,calibration=calibration,pixel="",length=f"{length:g}",formats=formats,
                  destination=str(root/output) if output else "",scale=scale-1,inspect=False,
                  assignments=assignments,headings=headings,group=groups[0] if groups else "",step=3 if quick else 0,
-                 grid_groups=grid,grid_previous=dict(mode=1,width=260,length="100",assignments={},
+                 grid_groups=grid,grid_previous=dict(mode=1,width=220,length="50",assignments={},
                     overrides={},checked=[]) if quick else None,
                  channels=channels,channel_order=channel_order,
                  options=dict(merge=not columns or "Merge" in columns,panel_width=panel.get("width",260),

@@ -483,6 +483,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         names = list(result.images)
         self.order = names.copy()
         self.reset_layout()
+        self.dpi.setValue(300)
+        self.scale_box.setCurrentIndex(0)
+        for key,box in self.formats.items():
+            box.setChecked(not key.startswith("all_"))
         self.captions = dict(zip(names,names))
         self.meta.setRowCount(len(names))
         self.picks.setRowCount(len(names))
@@ -512,7 +516,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.pixel.setPlaceholderText("Embedded metadata" if calibrated else "e.g. 0.5")
         if calibrated:
             shortest = min(result.images[n].shape[2]*embedded[n][0] for n in names)
-            length = next((v for v in (100,50,20,10,5,2,1,.5,.2,.1) if v<=shortest*.3),shortest*.2)
+            length = next((v for v in (50,20,10,5,2,1,.5,.2,.1) if v<=shortest*.3),shortest*.2)
             self.length.setText(f"{length:g}")
         else:
             self.length.setText("10")

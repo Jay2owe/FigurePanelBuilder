@@ -46,11 +46,12 @@ class LayoutPage:
             field.textChanged.connect(self.changed)
         box.addLayout(row(self.show_bar, self.length, W.QLabel("µm"), self.bar_corner))
         box.addLayout(row(W.QLabel("Pixel size (µm/px)"),self.pixel))
-        self.width_px = self.number(96,4096,260)
+        self.width_px = self.number(96,4096,220)
         self.gap = self.number(0,160,4)
         box.addLayout(row(W.QLabel("Panel width"),self.width_px,W.QLabel("Gap"),self.gap))
         from .editors import Editor
         self.fields = {}
+        self.field_defaults = {}
         self.dialogs = {}
         for title, settings in [
             ("Spacing", [("row_gap","Row gap",8),("group_gap","Column gap",12),("margin","Margin",6)]),
@@ -83,6 +84,7 @@ class LayoutPage:
                 else:
                     field = self.number(0 if title=="Spacing" or key.endswith("_gap") else 1, 9 if key=="thickness" else 128, default)
                 self.fields[key] = field
+                self.field_defaults[key] = default
                 if title=="Spacing":
                     dialog.add_slider(label,field)
                 else:
@@ -100,6 +102,19 @@ class LayoutPage:
         self.free_positions, self.label_text = {}, {}
         self.headings, self.assignments, self.calibration = {}, {}, {}
         self.group_name.clear()
+        self.width_px.setValue(220)
+        self.gap.setValue(4)
+        self.bar_corner.setCurrentIndex(0)
+        for key,field in self.fields.items():
+            value = self.field_defaults[key]
+            if isinstance(value,bool):
+                field.setChecked(value)
+            elif isinstance(value,list):
+                field.setCurrentIndex(1 if key=="mode" else 0)
+            elif isinstance(value,str):
+                field.setText(value)
+            else:
+                field.setValue(value)
 
     def pick_group(self, i, *_):
         item = self.rows.item(i,2)

@@ -13,7 +13,7 @@ window = fpb.launch()  # starts with synthetic data
 
 Pass a TIFF path, folder or named array dictionary to `fpb.launch(source)` to start with your own data. In a standalone script the call returns after the window closes. When a Qt application is already running, it returns the window immediately. The latest valid preview is available as `window.result`.
 
-[Install from PyPI](https://pypi.org/project/FigurePanelBuilder/) and use a script or notebook to create a figure from TIFFs or NumPy arrays. The same display limits apply to every row of a channel. Use [the Fiji guide](FIJI.md) for interactive editing and microscope containers.
+[Install from PyPI](https://pypi.org/project/FigurePanelBuilder/) and use a script or notebook to create a figure from TIFFs or NumPy arrays. The same display limits apply to every row of a channel. For interactive editing and microscope containers, follow the [Python desktop guide](Desktop.md) or the [Fiji guide](FIJI.md).
 
 ```bash
 python -m pip install FigurePanelBuilder

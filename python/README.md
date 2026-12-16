@@ -30,7 +30,7 @@ python -m pip install --upgrade FigurePanelBuilder
 python -m FigurePanelBuilder
 ```
 
-Start with the synthetic demo or open a TIFF folder. Select a field to inspect it, compare one channel across images, then click thumbnails to choose the rows for your figure. [Follow the illustrated desktop guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md).
+Start with the six practice images. Assign groups in **Images**, set names and colours in **Channels**, then click a section in **Choose images**. In **Layout**, arrange groups and edit labels. Check the final figure in **Export**. Use **Quick grid** to show every included image or **Open project** to resume a Python or Fiji project. [Follow the illustrated desktop guide](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md).
 
 From Python you can also open the app with `import FigurePanelBuilder as fpb` followed by `fpb.launch()`. The standard installation includes Qt Essentials. Scripts import the desktop library only when launching the app.
 

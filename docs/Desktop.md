@@ -49,8 +49,10 @@ For depth stacks, **Maximum projection** keeps the brightest pixel at each posit
 
 ![The chooser shows histograms, group scores, section thumbnails and current picks](desktop-selection.png)
 
+**Suggested subjects** lists the closest match to each group mean, followed by up to two alternatives. Each subject contributes its average across sections. Each channel contributes its distance from the group mean divided by the range of subject averages. A constant channel contributes zero. The lowest total wins.
+
 1. Select **Control**, then click the second row of images. **Current picks** changes to S2 for Control. Switch to **Treated** to compare the other three images. Each tab replaces the centre grid. The right column keeps your choices from both groups.
-2. Click **Signal** above its histogram to compare just that channel in **Current picks**. Adjust **Min** and **Max** to change display contrast across all groups. Measurements stay the same. **Auto** uses the 0.1 and 99.9 percentiles of included pixels.
+2. Click **Signal** above its histogram to compare just that channel in **Current picks**. Adjust **Min** and **Max** to change display contrast across all groups. The blue shaded region marks the active range. Scroll down the channel list to reach additional histograms. Measurements stay the same. **Auto** uses the 0.1 and 99.9 percentiles of included pixels.
 3. Use the curved arrows to turn an image or the straight arrows to flip it. **Reset** restores its original orientation. Edits apply to every channel of that image.
 4. Select **Use suggestions** to restore one suggested image per group. The demo selects Control S1 and Treated S2.
 

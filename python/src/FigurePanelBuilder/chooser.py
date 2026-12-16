@@ -130,36 +130,49 @@ class Plot(W.QWidget):
         values = list(self.scores.values())
         span = max(1.0, max(abs(z) for channel in values for z in channel.values()))
         groups = list(dict.fromkeys(self.records.group))
-        ymid = (h-22)/2
-        dx = (self.width()-44)/(len(values)*len(groups))
+        colors = [QColor(code) for code in ("#126ca9","#c16325","#388262","#7944a1","#99365b","#5c7216")]
+        ymid = (h-2)/2
+        dy = (h-42)/2-10
+        slot = (self.width()-44)/len(values)
+        dx = min(62.,slot*.85/len(groups))
         p.setPen(QColor("#c6d0dc"))
         p.drawLine(36,int(ymid),self.width()-4,int(ymid))
         font = p.font()
         font.setPixelSize(11)
         p.setFont(font)
+        legend_x = 38
+        for i,group in enumerate(groups):
+            color = colors[i%len(colors)]
+            p.setPen(color)
+            width = min((self.width()-44)//len(groups),p.fontMetrics().horizontalAdvance(group)+26)
+            p.setBrush(color)
+            p.drawEllipse(QRectF(legend_x,7,6,6))
+            p.drawText(legend_x+10,14,p.fontMetrics().elidedText(group,Qt.ElideRight,max(1,width-14)))
+            legend_x += width
         p.setPen(QColor("#50647b"))
         for tick in (span,0,-span):
-            p.drawText(2,int(ymid-tick/span*(ymid-12))+4,f"{tick:.1f}")
+            p.drawText(2,int(ymid-tick/span*dy)+4,f"{tick:.1f}")
         for c,(label, channel) in enumerate(self.scores.items()):
+            p.setPen(QColor("#213d50"))
+            text = p.fontMetrics().elidedText(label,Qt.ElideRight,max(1,int(slot)-3))
+            p.drawText(QRectF(38+c*slot,h-22,slot,20),Qt.AlignCenter,text)
             for i,group in enumerate(groups):
-                x = 38 + (c*len(groups)+i+.5)*dx
+                x = 38+(c+.5)*slot+(i-(len(groups)-1)/2)*dx
                 names = self.records.index[self.records.group==group]
-                color = QColor(("#126ca9","#c16325","#388262","#7944a1")[i%4])
-                p.setPen(color)
-                text = p.fontMetrics().elidedText(f"{label} · {group}",Qt.ElideRight,max(1,int(dx)-3))
-                p.drawText(QRectF(x-dx/2,h-22,dx,20),Qt.AlignCenter,text)
+                color = colors[i%len(colors)]
                 heights = []
                 for k,name in enumerate(names):
-                    y = ymid-channel[name]/span*(ymid-12)
+                    y = ymid-channel[name]/span*dy
                     heights.append(y)
-                    px = x + (((k*7)%13)-6)*min(2,dx/36)
+                    px = x if len(names)==1 else x + (((k*7)%13)-6)*min(2,dx/36)
                     p.setPen(QPen(QColor("#151e26") if name in self.selected else color,1.6))
                     p.setBrush(color)
                     size = 4.5 if name in self.selected else 2.5
                     p.drawEllipse(QRectF(px-size,y-size,size*2,size*2))
                     self.points.append((px,y,name,label,channel[name]))
-                p.setPen(QPen(QColor("#213d50"),2))
-                p.drawLine(int(x-12),round(np.mean(heights)),int(x+12),round(np.mean(heights)))
+                p.setPen(QPen(color,2))
+                bar = min(12,dx*.32)
+                p.drawLine(round(x-bar),round(np.mean(heights)),round(x+bar),round(np.mean(heights)))
         p.end()
 
     def near(self, event):
@@ -259,6 +272,7 @@ class Rail(W.QFrame):
         auto.clicked.connect(lambda: self.set_limits(self.lo,self.hi))
         line.addWidget(auto)
         box.addLayout(line)
+        box.setSizeConstraint(W.QLayout.SetMinimumSize)
 
     def sync(self, bounds):
         self.histogram.bounds = tuple(max(0.,min(1.,(v-self.lower)/(self.upper-self.lower))) for v in bounds)
@@ -315,6 +329,7 @@ class ChoicePage:
         self.rail_widget = W.QWidget()
         self.rail_box = W.QVBoxLayout(self.rail_widget)
         self.rail_box.setContentsMargins(3,4,3,4)
+        self.rail_box.setSizeConstraint(W.QLayout.SetMinimumSize)
         scroll.setWidget(self.rail_widget)
         horizontal.addWidget(scroll)
         work = W.QWidget()

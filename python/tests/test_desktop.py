@@ -741,6 +741,46 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         w.close()
 
 
+def test_four_channels_scroll_without_overlap(app):
+    w = fpb.launch({"G_S1":np.arange(4*40*60,dtype=np.uint16).reshape(4,40,60)})
+    try:
+        ready(w)
+        w.resize(895,615)
+        w.steps[2].click()
+        ready(w)
+        assert len(w.rails)==4
+        for rail in w.rails:
+            assert rail.histogram.geometry().bottom()<rail.sliders[0].geometry().top()
+            assert rail.edits[0].geometry().bottom()<rail.height()
+        assert w.rail_widget.height()>w.rail_widget.parentWidget().height()
+    finally:
+        w.close()
+
+
+def test_new_source_restores_fiji_defaults(app):
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.width_px.setValue(310)
+        w.fields["mode"].setCurrentText("Custom")
+        w.fields["custom"].setText("Old sample")
+        w.dpi.setValue(600)
+        w.scale_box.setCurrentIndex(2)
+        w.formats["all_tiff"].setChecked(True)
+        ready(w)
+        w.load(None)
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        assert w.width_px.value()==220
+        assert w.options["design"]["annotation"]=="{channel}"
+        assert w.fields["custom"].text()=="{channel}"
+        assert w.dpi.value()==300 and w.scale_box.currentIndex()==0
+        assert not w.formats["all_tiff"].isChecked()
+    finally:
+        w.close()
+
+
 def test_invalid_edit_blocks_jump_then_recovers(app):
     from PySide6.QtTest import QTest
     w = fpb.launch()

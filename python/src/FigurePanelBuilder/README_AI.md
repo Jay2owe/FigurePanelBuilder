@@ -17,10 +17,10 @@ from FigurePanelBuilder import context; context.read(format='json')
 ```markdown
 Install with `python -m pip install FigurePanelBuilder` (Python 3.10+).
 Run `python -m FigurePanelBuilder` for the desktop wizard or use the Python calls below without opening it.
-On Images select a field, on Channels compare one channel across fields, and on Choose images click thumbnails to change the selection. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.
+In Images assign group, subject and section. Use Inspect images to see a selected field. In Channels name and tint each channel. In Choose images compare sections, set shared contrast and click a thumbnail to pick a section. Quick grid skips selection and arranges every included image. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.
 For headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.
 Read a topic with `from FigurePanelBuilder import context` then `print(context.read("practice"))`.
-The Fiji plugin handles Bio-Formats and saved Fiji projects separately.
+Open project accepts .fpb.json and .fpb.xml. Keep the original images and any guiding CSV. For microscope containers install FigurePanelBuilder[bioformats], install Java and set FIJI_HOME to the Fiji.app folder or BIOFORMATS_JAR to bioformats_package.jar.
 
 - practice - Build a practice figure
 - inputs - Read TIFF images and metadata
