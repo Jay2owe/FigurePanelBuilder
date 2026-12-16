@@ -48,10 +48,12 @@ class Projects:
         if self.job or self.result is None or self.debounce.isActive():
             self.error("Wait for a valid preview before saving a project.")
             return
-        name = W.QFileDialog.getSaveFileName(self,"Save project","figure-project.fpb.json",FILTER)[0]
+        name,kind = W.QFileDialog.getSaveFileName(self,"Save project","figure-project",
+                                                  FILTER+";;Fiji project (*.fpb.xml)")
         if not name:
             return
-        path = Path(name if name.lower().endswith(".fpb.json") else name+".fpb.json")
+        suffix = ".fpb.xml" if kind.startswith("Fiji") else ".fpb.json"
+        path = Path(name if name.lower().endswith((".fpb.json",".fpb.xml")) else name+suffix)
         self.start(partial(save_project_file,path,self.project_state()),self.project_saved,"Saving project…")
 
     def project_saved(self,path):
@@ -61,7 +63,7 @@ class Projects:
         if self.job:
             self.error("Wait for the current step to finish.")
             return
-        name = W.QFileDialog.getOpenFileName(self,"Open project","",FILTER)[0]
+        name = W.QFileDialog.getOpenFileName(self,"Open project","","FigurePanelBuilder projects (*.fpb.json *.fpb.xml)")[0]
         if not name:
             return
         try:
@@ -150,6 +152,8 @@ class Projects:
             elif isinstance(field,W.QSpinBox):
                 field.setValue(value)
             elif isinstance(field,W.QComboBox):
+                if key=="ink" and field.findText(value)<0:
+                    field.addItem(value)
                 field.setCurrentText(value)
             else:
                 field.setText(value)

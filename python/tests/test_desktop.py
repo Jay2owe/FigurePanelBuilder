@@ -695,3 +695,47 @@ def test_real_bioformats_bridge(tmp_path):
     for i,count,array,info in series:
         assert np.array_equal(array,data+i)
         assert info["pixel"]==[.44,.22]
+
+
+def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from FigurePanelBuilder.projects import load_project_file,read_project
+    project = Path(__file__).resolve().parents[2]/"src/test/resources/fixtures/desktop.fpb.xml"
+    if not project.exists():
+        pytest.skip("Fiji fixtures are present in the source repository")
+    target = tmp_path/"edited.fpb.xml"
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(target),"Fiji project (*.fpb.xml)"))
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.open_project_button.click()
+        ready(w)
+        assert w.channel_indexes==[1,0],w.status.text()
+        assert list(w.result.ranges)==["Marker","Nuclei"]
+        assert w.result.ranges["Marker"]==(5,7900)
+        assert w.dpi.value()==450 and w.width_px.value()==317
+        assert "Control_S3.tif" in w.result.selected
+        assert w.orientations["Control_S3.tif"]=="rotate-right"
+        assert w.headings["Control"][0]=="Vehicle"
+        assert w.calibration_pair("Control_S3.tif")==(.5,.25)
+        w.steps[3].click()
+        ready(w)
+        w.label_text["Marker"]="µ-signal"
+        w.changed()
+        ready(w)
+        before = w.result.render(**w.options)
+        w.save_project_button.click()
+        ready(w)
+        assert target.exists(),w.status.text()
+        state = read_project(target)
+        load_project_file(state,state["source"])
+        assert state["options"]["design"]["label_text"]["Marker"]=="µ-signal"
+        assert state["assignments"]=={"Control":1,"DrugA":1,"DrugB":2,"Wash":2}
+        assert state["formats"]["png"] is False
+        monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(target),""))
+        w.open_project_button.click()
+        ready(w)
+        assert np.array_equal(before,w.result.render(**w.options))
+    finally:
+        w.close()

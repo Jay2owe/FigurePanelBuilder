@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None):
+def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -44,6 +44,9 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
     root = Path(source)
     paths = [root] if root.is_file() else sorted(
         p for p in (root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (SUFFIXES if desktop else TIFF))
+    if source_names is not None and root.is_dir():
+        wanted = {name.split("#series=")[0] for name in source_names}
+        paths = [p for p in paths if p.relative_to(root).as_posix() in wanted]
     if not paths:
         raise ValueError("No supported images found" if desktop else "No TIFF images found")
     for path in paths:
@@ -187,7 +190,7 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
 
 def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
              percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1,
-             progress=None, recursive=False, desktop=False):
+             progress=None, recursive=False, desktop=False, source_names=None):
     if projection not in ("max", "mean", "sum", "first"):
         raise ValueError("projection must be max, mean, sum or first")
     low, high = percentiles
@@ -197,7 +200,9 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     counts = {}
     labels = None
     calibration, frames = {}, {}
-    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames):
+    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names):
+        if source_names is not None and name not in source_names:
+            continue
         planes = _project(a, order, projection)
         if labels is None:
             labels = ([f"Channel {j+1}" for j in range(len(planes))]
@@ -234,6 +239,8 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
                                 brightest_mean=brightest, axes=order,
                                 shape="x".join(map(str, a.shape)), dtype=str(a.dtype),
                                 pixel_sha256=digest))
+    if not images:
+        raise ValueError("The saved image series could not be found.")
     data = pd.DataFrame(records).merge(_metadata(list(images), metadata), on="image",
                                        how="left", validate="many_to_one")
     selected = _select(data, selection)
