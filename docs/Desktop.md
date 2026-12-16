@@ -17,7 +17,7 @@ The editor opens with two groups of three synthetic images. **Use demo** reloads
 
 ![The Images screen shows which files are included and their group, subject and section](desktop-images.png)
 
-- Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. Each image must have the same channels in the same order. Separate series in one TIFF appear as separate entries.
+- Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. If the folder includes different channel counts, choose a matching set above the table. Check that its channels are in the same order. The app leaves out flattened colour copies. Hover over the notice to see which files were skipped. Separate series in one TIFF appear as separate entries.
 - Tick **Inspect images** and select a row to view its merged channels. Clear the checkbox to return to the full table.
 - **Group** identifies the condition. Give several sections from one individual the same **Subject**. Use **Section** to distinguish them. Double-click a cell to correct it. To change several rows, select them and use **Bulk edit**.
 - For names such as `Control_S1_02.tif`, split on `_` and assign **Group**, **Subject**, **Section** in order. **Subfolder** uses the enclosing folder as the group. For irregular names use **Advanced…** or **Import CSV**.
@@ -86,9 +86,13 @@ Choose **External labels…**, click a label in the preview and edit **Text**. D
 
 ![A channel name and calibrated scale bar with yellow drag handles](desktop-annotations.png)
 
-For the demo, choose **Annotations…** and set **Panel label** to **Channel name**. Drag the label or scale bar into a corner. Untick **Snap dragged objects to corners** for free placement. For custom labels, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. Choose **OK** to keep the changes.
+The demo starts with channel names inside the panels. To change them, choose **Annotations…** and set **Panel label**. Drag the label or scale bar into a corner. Untick **Snap dragged objects to corners** for free placement. For custom labels, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. Choose **OK** to keep the changes.
 
-The demo uses 0.5 µm per pixel. For your own files check the microscope calibration. **Calibration…** accepts width and height in micrometres per pixel before rotation. Blank cells use the shared pixel size or, if that is blank, embedded calibration. A quarter-turn swaps the horizontal and vertical sizes. Leave the scale bar off if the pixel size is unknown.
+### Check calibration for the selected images
+
+![Width and height settings for the two selected sections](desktop-calibration.png)
+
+The demo uses 0.5 µm per pixel. For your own files check the microscope calibration. **Calibration…** lists only the selected images. Double-click a cell to edit it and choose **Apply** to save. Enter both width and height in micrometres per pixel before rotation. Blank cells use the shared pixel size or, if that is blank, embedded calibration. A quarter-turn swaps the horizontal and vertical sizes. Leave the scale bar off if the pixel size is unknown.
 
 ## 5. Export the figure or save measurements
 

@@ -741,6 +741,70 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         w.close()
 
 
+def test_calibration_edits_only_selected_images(app):
+    from PySide6.QtCore import QTimer
+    from PySide6 import QtWidgets as W
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        w.calibration["Control_S3"] = (1.,2.)
+        displayed = []
+        def edit():
+            dialog = app.activeModalWidget()
+            grid = dialog.findChild(W.QTableWidget)
+            displayed.extend(grid.item(i,0).text() for i in range(grid.rowCount()))
+            if os.environ.get("FPB_CAPTURE"):
+                dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"Calibration.png"))
+            grid.item(0,1).setText("0.25")
+            grid.item(0,2).setText("0.5")
+            next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply").click()
+        QTimer.singleShot(25,edit)
+        w.calibrate()
+        ready(w)
+        assert displayed==["Control / S1 — Control_S1","Treated / S2 — Treated_S2"]
+        assert w.calibration=={"Control_S3":(1.,2.),"Control_S1":(.25,.5)}
+    finally:
+        w.close()
+
+
+def test_mixed_folder_choose_channels_and_exclude_flattened_copies(app,tmp_path):
+    plane = np.arange(6400,dtype=np.uint16).reshape(80,80)
+    tifffile.imwrite(tmp_path/"A_M1.tif",plane)
+    tifffile.imwrite(tmp_path/"A_M1_RGB.tif",np.zeros((80,80,3),np.uint8),photometric="rgb")
+    Image.new("RGB",(80,80),"blue").save(tmp_path/"A_M1_Merge.png")
+    w = fpb.launch(tmp_path)
+    try:
+        ready(w)
+        assert list(w.result.images)==["A_M1.tif"],w.status.text()
+        assert w.screening.isVisible() and "Left out 2" in w.source_notice.text()
+        tifffile.imwrite(tmp_path/"B_M2.tif",np.stack([plane,2*plane]),metadata={"axes":"CYX"},photometric="minisblack")
+        w.load(tmp_path)
+        ready(w)
+        assert w.result is None and w.source_sets.isVisible()
+        assert w.meta.rowCount()==0
+        assert not w.image_count.text() and not w.roles
+        assert not w.next.isEnabled()
+        for key,name in [(2,"B_M2.tif"),(1,"A_M1.tif")]:
+            index = w.source_sets.findData(key)
+            w.source_sets.setCurrentIndex(index)
+            w.source_sets.activated.emit(index)
+            ready(w)
+            assert list(w.result.images)==[name],w.status.text()
+            assert len(w.result.ranges)==key
+        w.channels.item(0,0).setText("DNA")
+        ready(w)
+        w.reload()
+        ready(w)
+        assert list(w.result.ranges)==["DNA"]
+        w.load(None)
+        ready(w)
+        assert not w.screening.isVisible() and len(w.result.images)==6
+    finally:
+        w.close()
+
+
 def test_four_channels_scroll_without_overlap(app):
     w = fpb.launch({"G_S1":np.arange(4*40*60,dtype=np.uint16).reshape(4,40,60)})
     try:

@@ -38,7 +38,7 @@ QPushButton:checked { border: 1px solid #166b77; background: #d9efed;
   color: #105e63; font-weight: 600; }
 QPushButton#primary { background: #106b70; color: white; border-color: #106b70; }
 QPushButton#primary:hover { background: #075359; }
-QPushButton:disabled { color: #8795a6; background: #e9edf2; border-color: #e0e6ec; }
+QPushButton:disabled, QPushButton#primary:disabled { color: #8795a6; background: #e9edf2; border-color: #e0e6ec; }
 QTableWidget { background: white; alternate-background-color: #f5f8fb;
   border: 1px solid #d6dfe9; gridline-color: #e5ebf0; }
 QHeaderView::section { background: #e6edf4; padding: 7px; border: none; font-weight: 600; }
@@ -412,7 +412,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.summary.setText(name)
         self.status.setText(f"Measuring image {count} · {name} · computing shared limits")
 
-    def load(self, source, reload=False):
+    def load(self, source, reload=False, report=None):
         if self.job:
             self.status.setText("Wait for the current preview to finish.")
             return
@@ -424,15 +424,24 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         axes = self.axes.currentText()
         projection = ("max","mean","sum","first")[self.projection.currentIndex()]
         recursive = self.recursive.isChecked()
+        folder = isinstance(source,(str,Path)) and Path(source).is_dir()
+        if report is None:
+            self.screening.hide()
+            if not folder:
+                self.active_set = None
+        else:
+            self.active_set = self.source_sets.currentData()
+        chosen = report[0][self.active_set] if report else None
         def read():
             def progress(name, planes, count):
                 self.reading.emit(name, count, first_look(planes) if count==1 else None)
-            return _analyze(demo() if example else source, progress=progress, recursive=recursive, desktop=True,
+            return _analyze(demo() if example else source, progress=progress, recursive=recursive, desktop=True, source_names=chosen,
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
                            projection=projection)
-        self.reload_state = (self.project_state() if reload and self.base is not None
-                             and hasattr(self,"options") and not self.load_failed else None)
+        if report is None or not reload:
+            self.reload_state = (self.project_state() if reload and self.base is not None
+                                 and hasattr(self,"options") and not self.load_failed else None)
         self.debounce.stop()
         self.export_request = None
         self.result = None
@@ -443,6 +452,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.view_title.clear()
         self.summary.clear()
         self.load_failed = True
+        if folder and report is None:
+            from .sources import inspect_folder
+            self.start(partial(inspect_folder,source,recursive,None if axes=="Auto" else axes),
+                       partial(self.choose_sources,source,reload),"Checking image types…")
+            return
         self.start(read, partial(self.loaded,source,reload), "Reading images…")
 
     def loaded(self, source, reload, result, restore=False):
@@ -884,9 +898,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 self.finish_export(True)
             if self.load_failed:
                 self.preview.scene().clear()
-                self.summary.clear()
-                self.source_label.setText("No image loaded")
                 self.go(0)
+                self.clear_inputs()
                 self.error(f"Could not open images. {e} Choose another file or Use demo.")
             else:
                 self.error(e)

@@ -70,6 +70,8 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
             from .calibration import pixel_pair
             for index, series in enumerate(tif.series):
                 name = base if len(tif.series)==1 else f"{base}#series={index+1}"
+                if source_names is not None and name not in source_names:
+                    continue
                 pair = pixel_pair(tif,index)
                 if calibration is not None and pair:
                     calibration[name] = pair
@@ -208,7 +210,7 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     labels = None
     calibration, frames = {}, {}
     for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names):
-        if source_names is not None and name not in source_names:
+        if source_names is not None and name not in source_names and name.partition("#series=")[0] not in source_names:
             continue
         planes = _project(a, order, projection)
         if labels is None:

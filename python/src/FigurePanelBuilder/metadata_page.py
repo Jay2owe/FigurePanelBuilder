@@ -81,6 +81,19 @@ class MetadataPage:
         box.addLayout(row(W.QLabel("Folder"), self.folder, button("Browse", self.open_folder),
                           self.recursive, button("Open image", self.open_file),
                           button("Use demo", lambda: self.load(None))))
+        self.source_sets = W.QComboBox()
+        self.source_sets.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
+        self.source_sets.setMinimumContentsLength(24)
+        self.source_sets.activated.connect(self.switch_sources)
+        self.source_notice = label("")
+        self.screening = W.QWidget()
+        screening = row(self.source_notice,self.source_sets)
+        screening.setContentsMargins(0,0,0,0)
+        screening.setStretch(0,1)
+        self.screening.setLayout(screening)
+        self.screening.hide()
+        box.addWidget(self.screening)
+        self.active_set = None
         self.strategy = W.QButtonGroup(self)
         sources = row(W.QLabel("Get labels from"))
         for i, (title, action) in enumerate(zip(("Filename", "Subfolder", "CSV"),
@@ -132,6 +145,64 @@ class MetadataPage:
         box.addLayout(bar)
         self.axes.currentIndexChanged.connect(self.source_changed)
 
+    def choose_sources(self,source,reload,report):
+        counts,copies = report
+        self.source_sets.clear()
+        self.source_sets.addItem("Choose a set of images…",None)
+        for count,names in sorted(counts.items()):
+            title = (f"{count} channel" + ("s" if count!=1 else "")) if count else "Microscope containers"
+            self.source_sets.addItem(f"{title} ({len(names)})",count)
+            self.source_sets.setItemData(self.source_sets.count()-1,"\n".join(names),Qt.ToolTipRole)
+        notice = []
+        if copies:
+            notice.append("Left out one flattened colour copy." if len(copies)==1 else
+                          f"Left out {len(copies)} flattened colour copies.")
+        if len(counts)>1:
+            notice.append("Load images with matching channel counts.")
+        self.source_notice.setText(" ".join(notice))
+        self.source_notice.setToolTip("\n".join(copies))
+        self.source_sets.setVisible(len(counts)>1)
+        self.screening.setVisible(bool(notice))
+        self.source_report = report
+        selected = self.source_sets.findData(self.active_set) if reload and self.active_set is not None else -1
+        if len(counts)==1:
+            selected = 1
+        self.source_sets.setCurrentIndex(max(0,selected))
+        if selected<1:
+            self.go(0)
+            self.folder.setText(str(source))
+            self.clear_inputs()
+            if counts:
+                self.source_label.setText("Choose a set")
+                self.status.setStyleSheet("")
+                self.status.setText("Choose a set of images above the table to continue.")
+            else:
+                self.error("Could not open images. No channel data found. Choose a folder with original images.")
+            return
+        self.load(source,reload,report)
+
+    def clear_inputs(self):
+        self.base = self.result = self.active_set = None
+        self.meta.setRowCount(0)
+        self.picks.setRowCount(0)
+        self.rows.setRowCount(0)
+        self.focus_image.clear()
+        self.image_count.clear()
+        self.rebuild_tokens()
+        self.summary.clear()
+        self.source_label.setText("No image loaded")
+        self.inspect.setChecked(False)
+        self.next.setEnabled(False)
+        self.save_project_button.setEnabled(False)
+        for step in self.steps[1:]:
+            step.setEnabled(False)
+
+    def switch_sources(self,index):
+        if index>0:
+            self.load(self.source,False,self.source_report)
+        elif self.active_set is not None:
+            self.source_sets.setCurrentIndex(self.source_sets.findData(self.active_set))
+
     def load_typed_folder(self):
         value = self.folder.text().strip().strip('"')
         if value:
@@ -156,8 +227,10 @@ class MetadataPage:
                 group = self.meta.item(i,1).text().strip()
                 groups.add(group)
                 subjects.add((group,self.meta.item(i,2).text().strip()))
-        self.image_count.setText(f"{len(names)} of {self.meta.rowCount()} images   ·   "
-                                 f"{len(groups)} groups   ·   {len(subjects)} subjects")
+        def count(number,noun):
+            return f"{number} {noun}" + ("s" if number!=1 else "")
+        self.image_count.setText(f"{len(names)} of {count(self.meta.rowCount(),'image')}   ·   "
+                                 f"{count(len(groups),'group')}   ·   {count(len(subjects),'subject')}")
 
     def included_names(self):
         return [self.meta.item(i,0).text() for i in range(self.meta.rowCount())

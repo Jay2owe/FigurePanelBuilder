@@ -97,6 +97,8 @@ class Projects:
             self.axes.setCurrentText(state["axes"])
             self.projection.setCurrentIndex(PROJECTIONS.index(state["projection"]))
             self.recursive.setChecked(state["recursive"])
+            self.screening.hide()
+            self.active_set = None
             self.loaded(source,False,result,restore=True)
             self.apply_controls(state)
             self.go(state["step"])

@@ -184,14 +184,21 @@ class LayoutPage:
         from .desktop import button, cell, label, row, table
         dialog = W.QDialog(self)
         dialog.setWindowTitle("Edit calibration")
-        dialog.resize(560,380)
+        dialog.resize(690,min(580,195+35*self.rows.rowCount()))
         box = W.QVBoxLayout(dialog)
         box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank for the shared size or embedded metadata."))
-        grid = table("Source", "Width (µm)", "Height (µm)")
-        names = list(self.base.images)
+        grid = table("Selected source", "Width (µm/px)", "Height (µm/px)")
+        names = [self.rows.item(i,0).text() for i in range(self.rows.rowCount())]
+        grid.setMinimumHeight(65+35*min(len(names),8))
         grid.setRowCount(len(names))
+        grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.Stretch)
+        for col in (1,2):
+            grid.horizontalHeader().setSectionResizeMode(col,W.QHeaderView.Fixed)
+            grid.setColumnWidth(col,155)
+        rows = {self.meta.item(i,0).text():i for i in range(self.meta.rowCount())}
         for i,name in enumerate(names):
-            grid.setItem(i,0,cell(name,False))
+            group,subject = [self.meta.item(rows[name],j).text() for j in (1,2)]
+            grid.setItem(i,0,cell(f"{group} / {subject} — {name}",False))
             for j,value in enumerate(self.calibration.get(name,("","")),1):
                 entry = cell(value)
                 embedded = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
@@ -203,7 +210,7 @@ class LayoutPage:
         box.addWidget(warning)
 
         def apply():
-            values = {}
+            values = {n:pair for n,pair in self.calibration.items() if n not in names}
             for i,name in enumerate(names):
                 pair = [grid.item(i,j).text().strip() for j in (1,2)]
                 if any(pair):
