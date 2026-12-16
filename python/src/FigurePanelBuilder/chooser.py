@@ -5,7 +5,7 @@ from math import isfinite
 
 import numpy as np
 from PySide6 import QtWidgets as W
-from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtCore import Qt, QRectF, Signal, QSize
 from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap, QIcon
 
 # Transform only the last two axes, keeping raw source planes and measurement IDs.
@@ -135,8 +135,11 @@ class Plot(W.QWidget):
         dy = (h-42)/2-10
         slot = (self.width()-44)/len(values)
         dx = min(62.,slot*.85/len(groups))
-        p.setPen(QColor("#c6d0dc"))
-        p.drawLine(36,int(ymid),self.width()-4,int(ymid))
+        ticks = (span,span/2,0,-span/2,-span) if h>=137 else (span,0,-span)
+        for tick in ticks:
+            y = round(ymid-tick/span*dy)
+            p.setPen(QPen(QColor("#65717d"),1.4,Qt.DashLine) if tick==0 else QPen(QColor("#dbe1e8")))
+            p.drawLine(36,y,self.width()-4,y)
         font = p.font()
         font.setPixelSize(11)
         p.setFont(font)
@@ -150,8 +153,8 @@ class Plot(W.QWidget):
             p.drawText(legend_x+10,14,p.fontMetrics().elidedText(group,Qt.ElideRight,max(1,width-14)))
             legend_x += width
         p.setPen(QColor("#50647b"))
-        for tick in (span,0,-span):
-            p.drawText(2,int(ymid-tick/span*dy)+4,f"{tick:.1f}")
+        for tick in ticks:
+            p.drawText(2,int(ymid-tick/span*dy)+4,f"{tick:.2f}" if tick else "0")
         for c,(label, channel) in enumerate(self.scores.items()):
             p.setPen(QColor("#213d50"))
             text = p.fontMetrics().elidedText(label,Qt.ElideRight,max(1,int(slot)-3))
@@ -206,6 +209,14 @@ class Picks(W.QListWidget):
 
 
 class Histogram(W.QWidget):
+    clicked = Signal()
+
+    def mousePressEvent(self,event):
+        if event.button()==Qt.LeftButton:
+            self.clicked.emit()
+        else:
+            super().mousePressEvent(event)
+
     def __init__(self,bins):
         super().__init__()
         self.bins = bins
@@ -240,14 +251,19 @@ class Rail(W.QFrame):
         box = W.QVBoxLayout(self)
         box.setContentsMargins(2,2,3,4)
         box.setSpacing(3)
-        title_button = W.QPushButton(title)
+        self.title_button = title_button = W.QPushButton(title)
+        title_button.setCheckable(True)
+        title_button.setStyleSheet("QPushButton:checked { background:#d6efed; border:1px solid #00777c; }")
         title_button.clicked.connect(lambda: window.focus_pick(index))
         title_button.setToolTip("Show this channel for the current picks")
+        title_button.setAccessibleName(f"Compare {title} across picks")
         box.addWidget(title_button)
         swatch = QPixmap(14,14)
         swatch.fill(QColor(color))
         title_button.setIcon(QIcon(swatch))
         self.histogram = Histogram(bins)
+        self.histogram.setCursor(Qt.PointingHandCursor)
+        self.histogram.clicked.connect(lambda: window.focus_pick(index))
         box.addWidget(self.histogram)
         self.precision = int(min(65535,max(1,self.upper-self.lower))) if self.upper.is_integer() and self.lower.is_integer() else 65535
         self.sliders = []
@@ -309,6 +325,44 @@ class Rail(W.QFrame):
         for col, v in enumerate((lo,hi),1):
             self.win.channels.item(self.index,col).setText(f"{v:.12g}")
 
+class SectionGrid(W.QTableWidget):
+    """Use the same keyboard navigation as the single-selection list in Fiji."""
+    def __init__(self, owner):
+        super().__init__()
+        self.owner = owner
+
+    def keyPressEvent(self, event):
+        w = self.owner
+        key = event.key()
+        if not self.rowCount() or w.shown_group!=w.target_group():
+            return super().keyPressEvent(event)
+        n = self.rowCount()
+        step = max(1,self.viewport().height()//self.rowHeight(0))
+        offsets = {Qt.Key_Down:1, Qt.Key_Up:-1, Qt.Key_PageDown:step, Qt.Key_PageUp:-step,
+                   Qt.Key_Home:-n, Qt.Key_End:n}
+        if key not in offsets and key not in (Qt.Key_Space,Qt.Key_Return,Qt.Key_Enter):
+            return super().keyPressEvent(event)
+        current = max(0,self.currentRow())
+        row = min(n-1,max(0,current+offsets.get(key,0)))
+        self.setCurrentCell(row,0)
+        self.scrollToItem(self.item(row,0))
+        if w.mode.currentIndex()==1 or key not in offsets:
+            w.select_field(w.cards.names[row])
+        event.accept()
+
+
+def pick_marker():
+    pix = QPixmap(9,9)
+    pix.fill(Qt.transparent)
+    painter = QPainter(pix)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(Qt.NoPen)
+    painter.setBrush(QColor("#00777c"))
+    painter.drawEllipse(1,1,7,7)
+    painter.end()
+    return QIcon(pix)
+
+
 class ChoicePage:
     def build_chooser(self):
         from .desktop import button, combo, label, row, table
@@ -342,7 +396,7 @@ class ChoicePage:
         centre.addWidget(label("GROUP QUANTIFICATION    ·    Section z-scores across all groups    ·    Bars show group means"))
         self.plot = Plot()
         self.plot.picked.connect(self.select_field)
-        self.plot.setMaximumHeight(175)
+        self.plot.setMaximumHeight(300)
         centre.addWidget(self.plot,1)
         lower = W.QSplitter()
         centre.addWidget(lower,3)
@@ -352,9 +406,12 @@ class ChoicePage:
         listing.setSpacing(1)
         self.tabs = W.QTabBar()
         self.tabs.setExpanding(False)
-        self.tabs.currentChanged.connect(self.navigate)
+        self.tabs.setIconSize(QSize(9,9))
+        self.marker = pick_marker()
+        self.reset_group_views()
+        self.tabs.currentChanged.connect(self.switch_group)
         listing.addWidget(self.tabs)
-        self.grid = W.QTableWidget()
+        self.grid = SectionGrid(self)
         self.grid.verticalHeader().hide()
         self.grid.horizontalHeader().setStyleSheet(
             "QHeaderView::section { padding: 6px 1px; font-size: 12px; }")
@@ -398,12 +455,26 @@ class ChoicePage:
 
     def reset_choices(self):
         self.overrides.clear()
+        self.reset_group_views()
         self.mode.setCurrentIndex(1)
         self.changed()
+
+    def reset_group_views(self):
+        self.group_scroll = {}
+        self.shown_group = None
+        self.reveal_name = None
+
+    def switch_group(self, *_):
+        if self.shown_group is not None:
+            self.group_scroll[self.shown_group] = self.grid.verticalScrollBar().value()
+        self.shown_group = None
+        self.grid.setRowCount(0)
+        self.navigate()
 
     def setup_groups(self, groups):
         if [self.tabs.tabText(i) for i in range(self.tabs.count())] == groups:
             return
+        self.reset_group_views()
         self.tabs.blockSignals(True)
         while self.tabs.count():
             self.tabs.removeTab(0)
@@ -423,6 +494,7 @@ class ChoicePage:
             return
         index = list(self.base.images).index(name)
         group = self.meta.item(index,1).text().strip()
+        self.reveal_name = name
         self.focus_group(group)
         if self.mode.currentIndex() == 1:
             self.overrides[group] = name
@@ -438,9 +510,11 @@ class ChoicePage:
 
     def visit_pick(self, item):
         name = item.data(Qt.UserRole)
+        self.reveal_name = name
         self.focus_group(self.meta.item(list(self.base.images).index(name),1).text().strip())
         if self.cards and name in self.cards.names:
             self.grid.scrollToItem(self.grid.item(self.cards.names.index(name),0))
+            self.reveal_name = None
 
     def orient(self, name, action):
         old = self.orientations.get(name,"normal")
@@ -450,10 +524,16 @@ class ChoicePage:
     def focus_pick(self, source_index):
         if source_index in self.channel_indexes:
             self.pick_view.setCurrentIndex(self.channel_indexes.index(source_index)+1)
+            self.mark_channel()
+
+    def mark_channel(self):
+        for j,rail in enumerate(getattr(self,"rails",[]),1):
+            rail.title_button.setChecked(j==self.pick_view.currentIndex())
 
     def show_picks(self, *_):
         if not self.cards or self.result is None:
             return
+        self.mark_channel()
         self.current_picks.clear()
         self.current_picks.fit(len(self.result.selected))
         records = sections(self.result.measurements)
@@ -473,6 +553,11 @@ class ChoicePage:
         self.result,self.options = result,options
         self.plot.populate(result,cards)
         records = sections(result.measurements)
+        selected_groups = {records.loc[n].group for n in result.selected}
+        for i in range(self.tabs.count()):
+            picked = self.tabs.tabText(i) in selected_groups
+            self.tabs.setTabIcon(i,self.marker if picked else QIcon())
+            self.tabs.setTabToolTip(i,"Image selected" if picked else "No image selected")
         suggestions = []
         for group,subjects in self.shortlists.items():
             others = " (next: " + ", ".join(subjects[1:]) + ")" if len(subjects)>1 else ""
@@ -510,7 +595,11 @@ class ChoicePage:
         from .desktop import button, cell
         grid = self.grid
         records = sections(self.result.measurements)
-        pos = grid.verticalScrollBar().value()
+        group = self.target_group()
+        switched = self.shown_group != group
+        pos = self.group_scroll.get(group) if switched else grid.verticalScrollBar().value()
+        self.shown_group = group
+        current = grid.currentRow()
         titles = list(self.result.ranges)
         if self.options['merge'] and len(titles)>1:
             titles.append("Merge")
@@ -523,6 +612,7 @@ class ChoicePage:
             for j,heading in enumerate(headings):
                 grid.horizontalHeaderItem(j).setToolTip(heading)
             header = grid.horizontalHeader()
+            header.setSectionResizeMode(W.QHeaderView.Stretch)
             header.setMinimumSectionSize(54)
             for col, size in ((0,100),(len(titles)+1,92)):
                 header.setSectionResizeMode(col,W.QHeaderView.Fixed)
@@ -557,7 +647,19 @@ class ChoicePage:
                     controls.addWidget(b,k//2,k%2)
                 controls.addWidget(button("Reset",partial(self.orient,name,"normal")),2,0,1,2)
                 grid.setCellWidget(row,len(titles)+1,tools)
-            grid.verticalScrollBar().setValue(pos)
+            grid.updateGeometries()
+            names = self.cards.names
+            chosen = next((i for i,n in enumerate(names) if n in self.result.selected),0)
+            if self.reveal_name in names:
+                current = names.index(self.reveal_name)
+            elif switched or current<0 or current>=len(names):
+                current = chosen
+            if names:
+                grid.setCurrentCell(current,0)
+                grid.verticalScrollBar().setValue(pos or 0)
+                if self.reveal_name in names:
+                    grid.scrollToItem(grid.item(current,0))
+            self.reveal_name = None
         finally:
             grid.setUpdatesEnabled(True)
 

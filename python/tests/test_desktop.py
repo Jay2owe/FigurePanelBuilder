@@ -354,6 +354,12 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
             assert stack.pages[0].tags["XResolution"].value==(20000,1)
             assert np.array_equal(stack.asarray()[0],Image.open(next(project.glob("0001_*c01.png"))))
         support = folder/"Supporting files"
+        chart = support/"group_quantification.png"
+        with Image.open(chart) as plot:
+            assert np.allclose(plot.info["dpi"],(600,600),atol=.02)
+        if os.environ.get("FPB_CAPTURE"):
+            from shutil import copyfile
+            copyfile(chart,Path(os.environ["FPB_CAPTURE"])/chart.name)
         table = pd.read_csv(support/"group_quantification.csv")
         assert len(table)==12 and table.Chosen.sum()==4
         assert np.allclose(table.groupby("ChannelIndex").ZScore.std(),1)
@@ -606,6 +612,70 @@ def test_suggested_subject_starts_on_first_section(app):
         w.reset_choices()
         ready(w)
         assert w.result.selected==["C_M1_1"]
+    finally:
+        w.close()
+
+
+def test_full_range_until_auto_is_chosen(app):
+    from PySide6.QtWidgets import QPushButton
+    a=np.arange(10000,dtype=np.uint16).reshape(100,100)
+    a[0,0]=0
+    a[-1,-1]=65535
+    w=fpb.launch({"Field":a})
+    try:
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        assert list(w.result.ranges.values())==[(0,65535)]
+        original=w.result.measurements.copy()
+        next(b for b in w.rails[0].findChildren(QPushButton) if b.text()=="Auto").click()
+        ready(w)
+        assert list(w.result.ranges.values())==[(9,9989)]
+        original.loc[:,["low","high"]]=[9,9989]
+        assert w.result.measurements.equals(original)
+    finally:
+        w.close()
+
+
+def test_group_scroll_keyboard_and_channel_focus(app):
+    from PySide6.QtTest import QTest
+    images = {f"{g}_M{i}_S1":np.full((2,64,72),i,np.uint16)
+              for g in ("Control","Treated") for i in range(1,10)}
+    w=fpb.launch(images)
+    try:
+        w.resize(895,615)
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        assert w.grid.rowCount()==9
+        assert not w.tabs.tabIcon(0).isNull()
+        w.grid.setFocus()
+        QTest.keyClick(w.grid,Qt.Key_End)
+        ready(w)
+        assert "Control_M9_S1" in w.result.selected
+        bar=w.grid.verticalScrollBar()
+        assert bar.value()>0
+        first=bar.value()
+        QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
+        ready(w)
+        assert all(n.startswith("Treated") for n in w.cards.names)
+        QTest.keyClick(w.grid,Qt.Key_Home)
+        ready(w)
+        assert "Treated_M1_S1" in w.result.selected
+        assert bar.value()==0
+        QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(0).center())
+        ready(w)
+        assert bar.value()==first
+        assert w.grid.currentRow()==8
+        QTest.keyClick(w.grid,Qt.Key_Up)
+        ready(w)
+        assert "Control_M8_S1" in w.result.selected
+        QTest.mouseClick(w.rails[0].histogram,Qt.LeftButton)
+        assert w.pick_view.currentIndex()==1 and w.rails[0].title_button.isChecked()
+        w.rails[1].title_button.click()
+        assert w.pick_view.currentIndex()==2 and not w.rails[0].title_button.isChecked()
+        w.pick_view.setCurrentIndex(0)
+        assert not any(r.title_button.isChecked() for r in w.rails)
     finally:
         w.close()
 

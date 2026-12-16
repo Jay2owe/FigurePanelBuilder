@@ -35,7 +35,7 @@ def quantification(result):
     return table
 
 
-def save_records(root, result, records, chart):
+def save_records(root, result, records, chart, dpi):
     support = root/"Supporting files"
     result.to_csv(root/"measurements.csv")
     manifest = pd.DataFrame(records)
@@ -54,7 +54,7 @@ def save_records(root, result, records, chart):
         return
     table = quantification(result)
     table.to_csv(support/"group_quantification.csv",index=False)
-    chart.save(support/"group_quantification.png")
+    chart.save(support/"group_quantification.png",dpi=(dpi,dpi))
     metadata = table.drop_duplicates("SourceImage")[["SourceImage","Group","Subject","Section","Chosen"]]
     metadata.to_csv(support/"selection.csv",index=False)
     settings = result.settings
@@ -164,7 +164,7 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
             advance("Saved "+fmt.upper())
         del canvas,svg
         if choices["records"]:
-            save_records(root,result,records,chart)
+            save_records(root,result,records,chart,layout["dpi"])
             advance("Saved measurements and methods")
         metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
         metadata.to_csv(support/"metadata.csv",index=False)

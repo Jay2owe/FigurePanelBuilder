@@ -34,7 +34,7 @@ def chart_image(result):
         font.setBold(False)
         painter.setFont(font)
         painter.drawText(12,image.height()-10,
-                         "Each dot is a section. Outlined dots are selected. Horizontal lines show group means.")
+                         "Dots show sections. Outlines mark picks. Coloured bars show group means. The dashed line marks zero.")
         from PySide6.QtCore import QPoint
         chart.render(painter,QPoint(0,32))
     finally:

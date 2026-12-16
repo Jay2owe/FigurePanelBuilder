@@ -444,7 +444,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             return _analyze(demo() if example else source, progress=progress, recursive=recursive, desktop=True, source_names=chosen,
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
-                           projection=projection)
+                           percentiles=(0,100), projection=projection)
         if report is None or not reload:
             self.reload_state = (self.project_state() if reload and self.base is not None
                                  and hasattr(self,"options") and not self.load_failed else None)
@@ -479,6 +479,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.overrides.clear()
         self.cards = None
         self.rail_signature = None
+        self.reset_group_views()
         self.channel_key = (tuple(range(len(result.ranges))), ())
         self.browser = Browser(result.images)
         self.to_warm = ((name, i) for name, planes in result.images.items()

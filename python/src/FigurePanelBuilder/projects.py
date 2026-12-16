@@ -76,7 +76,7 @@ def load_project_file(state,source):
     if stat and digest(Path(stat["file"]))!=stat["sha256"]:
         raise ValueError("The guiding statistic CSV has changed. Restore the original file.")
     result = _analyze(demo() if source is None else source,recursive=state["recursive"],desktop=True,source_names=state["metadata"],
-                      projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
+                      percentiles=(0,100),projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
                       channels=["Nuclei","Signal"] if source is None else None)
     if "fiji" in state:
         from .fiji_project import apply_fiji

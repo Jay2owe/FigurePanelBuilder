@@ -51,8 +51,8 @@ For depth stacks, **Maximum projection** keeps the brightest pixel at each posit
 
 **Suggested subjects** lists the closest match to each group mean, followed by up to two alternatives. Each subject contributes its average across sections. Each channel contributes its distance from the group mean divided by the range of subject averages. A constant channel contributes zero. The lowest total wins.
 
-1. Select **Control**, then click the second row of images. **Current picks** changes to S2 for Control. Switch to **Treated** to compare the other three images. Each tab replaces the centre grid. The right column keeps your choices from both groups.
-2. Click **Signal** above its histogram to compare just that channel in **Current picks**. Adjust **Min** and **Max** to change display contrast across all groups. The blue shaded region marks the active range. Scroll down the channel list to reach additional histograms. Measurements stay the same. **Auto** uses the 0.1 and 99.9 percentiles of included pixels.
+1. Select **Control**, then click the second row of images. **Current picks** changes to S2 for Control. Switch to **Treated** to compare the other three images. Each group tab remembers its own scroll position. A dot marks groups with a selection. Use the up and down arrows to move between sections in **One per group**. Click a thumbnail in **Current picks** to jump to that section.
+2. Click **Signal** or its histogram to compare just that channel in **Current picks**. Choose **Merge** to see all channels together. New images start with the full intensity range. Adjust **Min** and **Max** to change display contrast across all groups. The blue shaded region marks the active range. Scroll down the channel list to reach additional histograms. Measurements stay the same. **Auto** uses the 0.1 and 99.9 percentiles of included pixels.
 3. Use the curved arrows to turn an image or the straight arrows to flip it. **Reset** restores its original orientation. Edits apply to every channel of that image.
 4. Select **Use suggestions** to restore one suggested image per group. The demo selects Control S1 and Treated S2.
 
@@ -112,6 +112,10 @@ Choose **Browse** and enter a new output folder. Select the formats you need, th
 | Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
 
 Keep the original scans for quantitative work. Display-adjusted exports use the chosen contrast limits and colours.
+
+The comparison chart uses your chosen print resolution. Each dot represents one section. Its height shows how far the section sits from the channel mean in standard deviations. The dashed line marks that mean. Outlined dots show your selections.
+
+![Comparison chart exported from the practice project](desktop-comparison.png)
 
 ## Save and resume a project
 
