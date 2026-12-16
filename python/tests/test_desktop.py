@@ -63,6 +63,8 @@ def test_preview_follows_real_clicks(app):
     def pixels():
         ready(w)
         assert w.result is not None, w.status.text()
+        if w.pages.currentIndex()==2:
+            return bytes(w.grid.grab().toImage().bits().tobytes()) if False else w.grid.grab().toImage().copy().sizeInBytes().to_bytes(8,'little') + bytes(w.grid.grab().toImage().constBits())
         pixmap = w.preview.scene().items()[0].pixmap()
         image = pixmap.toImage()
         return bytes(image.constBits())
@@ -77,6 +79,9 @@ def test_preview_follows_real_clicks(app):
         QTest.mouseClick(w.preview.viewport(), Qt.LeftButton, pos=center)
 
     try:
+        ready(w)
+        assert not w.inspector.isVisible()
+        w.inspect.click()
         views = [pixels()]
         click_row(w.meta, 1)
         assert pixels() != views[0]
@@ -95,13 +100,18 @@ def test_preview_follows_real_clicks(app):
         assert w.pages.currentIndex() == 0 and w.meta.currentRow() == 2
         QTest.mouseClick(w.steps[2], Qt.LeftButton)
         views.append(pixels())
-        click_tile(1)
+        other_pick = w.result.selected[1]
+        QTest.mouseClick(w.grid.viewport(), Qt.LeftButton,
+                         pos=w.grid.visualItemRect(w.grid.item(1,0)).center())
         assert pixels() != views[2]
+        assert w.result.selected == ['Control_S2', other_pick]
         assert 'Control_S2' in w.result.selected
-        w.group_filter.setCurrentIndex(2)
+        QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
         pixels()
-        assert len(w.preview.areas) == 3
-        assert all(n.startswith('Treated') for n, _ in w.preview.areas)
+        assert len(w.cards.names) == 3
+        assert all(n.startswith("Treated") for n in w.cards.names)
+        assert 'Control_S2' in w.result.selected
+        assert len(w.plot.points)==12
         QTest.mouseClick(w.steps[3], Qt.LeftButton)
         views.append(pixels())
         click_row(w.rows, 1)
@@ -157,6 +167,48 @@ def test_wizard(app,tmp_path):
     w.next.click()
     ready(w)
     assert "new output" in w.status.text()
+    w.close()
+
+
+def test_grouped_metadata_and_channels(app,tmp_path):
+    for i, group in enumerate(["left","right"]):
+        folder = tmp_path/group
+        folder.mkdir()
+        a = np.arange(2*80*100,dtype=np.uint16).reshape(2,80,100)+i
+        tifffile.imwrite(folder/"Group_01_A.tif",a,metadata={"axes":"CYX"})
+    w = fpb.launch()
+    ready(w)
+    w.recursive.setChecked(True)
+    w.load(tmp_path)
+    ready(w)
+    assert w.meta.rowCount()==2
+    assert w.meta.item(0,3).text()=="A"
+    w.from_parent()
+    ready(w)
+    assert list(w.result.measurements.group.unique())==["left","right"]
+    w.meta.selectRow(0)
+    w.bulk_field.setCurrentIndex(2)
+    w.bulk_value.setText("B")
+    w.apply_bulk()
+    w.use_selected(False)
+    ready(w)
+    assert w.result.selected==["right/Group_01_A.tif"]
+    assert set(w.result.measurements.section)=={""}
+    w.use_selected(True)
+    w.move_channel(1,-1)
+    ready(w)
+    key="left/Group_01_A.tif"
+    assert list(w.result.ranges)==["C2","C1"]
+    assert np.array_equal(w.result.images[key][0],w.base.images[key][1])
+    w.channels.item(0,4).setCheckState(Qt.Unchecked)
+    w.orient(key,"rotate-right")
+    ready(w)
+    assert w.result.images[key].shape==(1,100,80)
+    assert list(w.result.measurements.section)==["B",""]
+    assert np.array_equal(w.result.images[key][0], np.rot90(w.base.images[key][1],-1))
+    w.quick_grid()
+    ready(w)
+    assert len(w.result.selected)==2
     w.close()
 
 

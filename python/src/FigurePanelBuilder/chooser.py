@@ -1,0 +1,551 @@
+"""Native group comparison, range controls and per-section selection."""
+from dataclasses import dataclass
+from functools import partial
+from math import isfinite, log1p
+
+import numpy as np
+from PySide6 import QtWidgets as W
+from PySide6.QtCore import Qt, QRectF, Signal
+from PySide6.QtGui import QColor, QImage, QPainter, QPen, QPixmap
+
+# Transform only the last two axes, keeping raw source planes and measurement IDs.
+TRANSFORMS = {
+    "normal": lambda a: a,
+    "rotate-right": lambda a: np.rot90(a, -1, axes=(-2,-1)),
+    "rotate-180": lambda a: a[..., ::-1, ::-1],
+    "rotate-left": lambda a: np.rot90(a, 1, axes=(-2,-1)),
+    "flip-horizontal": lambda a: a[..., :, ::-1],
+    "flip-vertical": lambda a: a[..., ::-1, :],
+    "transpose": lambda a: a.swapaxes(-2,-1),
+    "anti-transpose": lambda a: a.swapaxes(-2,-1)[..., ::-1, ::-1],
+}
+
+
+def combine(old, action):
+    marker = np.arange(6).reshape(2,3)
+    expected = TRANSFORMS[action](TRANSFORMS[old](marker))
+    return next(k for k, f in TRANSFORMS.items() if np.array_equal(f(marker), expected))
+
+
+def sections(data):
+    return data.drop_duplicates("image").set_index("image")
+
+
+def z_scores(data):
+    field = "guiding_value" if "guiding_value" in data else "brightest_mean"
+    result = {}
+    for name, values in data.groupby("channel", sort=False):
+        raw = values.set_index("image")[field]
+        sd = raw.std(ddof=1)
+        result[name] = ((raw-raw.mean())/sd if isfinite(sd) and sd>0 else raw*0).to_dict()
+    return result
+
+
+def pooled(images, j):
+    planes = [a[j] for a in images.values()]
+    if all(p.dtype.kind=="u" and p.itemsize<=2 for p in planes):
+        counts = np.zeros(65536, dtype=np.int64)
+        for plane in planes:
+            counts += np.bincount(plane.ravel(), minlength=len(counts))
+        total = counts.cumsum()
+        lo, hi = np.searchsorted(total, np.ceil(total[-1]*np.array([.001,.999])))
+        first,last = np.flatnonzero(counts)[[0,-1]]
+        if first==last:
+            first = min(first,65534)
+            last = first+1
+        if lo==hi:
+            lo,hi = first,last
+        occupied = np.arange(first,last+1)
+        bins = np.histogram(occupied, bins=128, range=(first,last), weights=counts[first:last+1])[0]
+        return bins, float(first), float(last), float(lo), float(hi)
+    low = min(float(p.min()) for p in planes)
+    high = max(float(p.max()) for p in planes)
+    if low==high:
+        low, high = min(low,0.), max(high,1.)
+    counts = sum(np.histogram(p,bins=128,range=(low,high))[0] for p in planes)
+    flat = np.concatenate([p.ravel() for p in planes])
+    lo, hi = np.percentile(flat,[.1,99.9],method="inverted_cdf",overwrite_input=True)
+    if lo==hi:
+        lo,hi = low,high
+    return counts,low,high,float(lo),float(hi)
+
+
+def pixmap(image):
+    qt = QImage(image.tobytes(), image.width, image.height, image.width*3, QImage.Format_RGB888)
+    return QPixmap.fromImage(qt.copy())
+
+
+@dataclass
+class Cards:
+    names: list
+    panels: dict
+    chosen: dict
+    histograms: dict
+    scores: dict
+
+
+def prepare(browser, result, options, group):
+    """Worker side only. QPixmap creation belongs on the GUI thread."""
+    records = sections(result.measurements)
+    names = list(records.index[records.group==group])
+    n = len(result.ranges)
+    layers = [[j] for j in range(n)]
+    if n>1 and options["merge"]:
+        layers.append(range(n))
+    panels = {name:[browser.tile(result, options, name, indices, 320) for indices in layers]
+              for name in names}
+    chosen = {name:[browser.tile(result,options,name,[j],320) for j in range(n)] +
+                   [browser.tile(result,options,name,range(n),320)] for name in result.selected}
+    key = tuple(result.images)
+    if getattr(browser,"histogram_key",None) != key:
+        browser.histograms = {j:pooled(result.images,j) for j in range(n)}
+        browser.histogram_key = key
+    return Cards(names,panels,chosen,browser.histograms,z_scores(result.measurements))
+
+
+class Plot(W.QWidget):
+    picked = Signal(str)
+
+    def __init__(self):
+        super().__init__()
+        self.points = []
+        self.scores = {}
+        self.setMinimumHeight(104)
+        self.setMouseTracking(True)
+
+    def populate(self, result, cards):
+        self.scores = cards.scores
+        self.records = sections(result.measurements)
+        self.selected = result.selected
+        self.update()
+
+    def paintEvent(self,event):
+        self.points = []
+        if not self.scores:
+            return
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        p.fillRect(self.rect(),QColor('white'))
+        h = self.height()
+        values = list(self.scores.values())
+        span = max(1.0, max(abs(z) for channel in values for z in channel.values()))
+        groups = list(dict.fromkeys(self.records.group))
+        ymid = (h-22)/2
+        dx = (self.width()-44)/(len(values)*len(groups))
+        p.setPen(QColor("#c6d0dc"))
+        p.drawLine(36,int(ymid),self.width()-4,int(ymid))
+        font = p.font()
+        font.setPixelSize(11)
+        p.setFont(font)
+        p.setPen(QColor("#50647b"))
+        for tick in (span,0,-span):
+            p.drawText(2,int(ymid-tick/span*(ymid-12))+4,f"{tick:.1f}")
+        for c,(label, channel) in enumerate(self.scores.items()):
+            for i,group in enumerate(groups):
+                x = 38 + (c*len(groups)+i+.5)*dx
+                names = self.records.index[self.records.group==group]
+                color = QColor(("#126ca9","#c16325","#388262","#7944a1")[i%4])
+                p.setPen(color)
+                text = p.fontMetrics().elidedText(f"{label} · {group}",Qt.ElideRight,max(1,int(dx)-3))
+                p.drawText(QRectF(x-dx/2,h-22,dx,20),Qt.AlignCenter,text)
+                heights = []
+                for k,name in enumerate(names):
+                    y = ymid-channel[name]/span*(ymid-12)
+                    heights.append(y)
+                    px = x + (((k*7)%13)-6)*min(2,dx/36)
+                    p.setPen(QPen(QColor("#151e26") if name in self.selected else color,1.6))
+                    p.setBrush(color)
+                    size = 4.5 if name in self.selected else 2.5
+                    p.drawEllipse(QRectF(px-size,y-size,size*2,size*2))
+                    self.points.append((px,y,name,label,channel[name]))
+                p.setPen(QPen(QColor("#213d50"),2))
+                p.drawLine(int(x-12),round(np.mean(heights)),int(x+12),round(np.mean(heights)))
+        p.end()
+
+    def near(self, event):
+        xy = event.position()
+        for x,y,name,label,z in reversed(self.points):
+            if (xy.x()-x)**2+(xy.y()-y)**2 < 55:
+                return name,label,z
+
+    def mouseMoveEvent(self, event):
+        point = self.near(event)
+        self.setToolTip(f"{point[0]} · {point[1]} · z = {point[2]:.3g}" if point else "")
+
+    def mouseReleaseEvent(self, event):
+        point = self.near(event)
+        if point and event.button()==Qt.LeftButton:
+            self.picked.emit(point[0])
+
+
+class Histogram(W.QWidget):
+    def __init__(self, bins, color):
+        super().__init__()
+        self.bins = [log1p(v) for v in bins]
+        self.color = QColor(color)
+        self.setMinimumHeight(44)
+        self.setToolTip("Pooled pixel counts on a logarithmic scale")
+
+    def paintEvent(self,event):
+        p = QPainter(self)
+        p.fillRect(self.rect(),QColor("#102132"))
+        scale = self.height()/max(max(self.bins),1)
+        width = self.width()/len(self.bins)
+        for i,count in enumerate(self.bins):
+            height = scale*count
+            p.fillRect(QRectF(i*width,self.height()-height,max(1.,width),height),self.color)
+        p.end()
+
+
+class Rail(W.QFrame):
+    def __init__(self, window, index, title, color, distribution):
+        super().__init__()
+        self.win,self.index = window,index
+        bins,self.lower,self.upper,self.lo,self.hi = distribution
+        if self.lo==self.hi:
+            self.lo,self.hi = min(0,self.lo),max(1,self.hi)
+        box = W.QVBoxLayout(self)
+        box.setContentsMargins(2,2,3,4)
+        box.setSpacing(3)
+        title_button = W.QPushButton(title)
+        title_button.clicked.connect(lambda: window.focus_pick(index))
+        title_button.setToolTip("Show this channel for the current picks")
+        box.addWidget(title_button)
+        box.addWidget(Histogram(bins,color))
+        self.precision = int(min(65535,max(1,self.upper-self.lower))) if self.upper.is_integer() and self.lower.is_integer() else 65535
+        self.sliders = []
+        self.edits = []
+        for c, name in enumerate(("Min","Max"),1):
+            line = W.QHBoxLayout()
+            line.addWidget(W.QLabel(name))
+            slider = W.QSlider(Qt.Horizontal)
+            slider.setRange(0,self.precision)
+            slider.valueChanged.connect(partial(self.slide,c))
+            self.sliders.append(slider)
+            line.addWidget(slider)
+            box.addLayout(line)
+        line = W.QHBoxLayout()
+        for c in (1,2):
+            field = W.QLineEdit()
+            field.setMinimumWidth(38)
+            field.editingFinished.connect(self.commit)
+            self.edits.append(field)
+            line.addWidget(field)
+        auto = W.QPushButton("Auto")
+        auto.clicked.connect(lambda: self.set_limits(self.lo,self.hi))
+        line.addWidget(auto)
+        box.addLayout(line)
+
+    def sync(self, bounds):
+        for slider, edit, value in zip(self.sliders,self.edits,bounds):
+            slider.blockSignals(True)
+            slider.setValue(round((value-self.lower)/(self.upper-self.lower)*self.precision))
+            slider.blockSignals(False)
+            if not edit.hasFocus():
+                edit.setText(f"{value:.12g}")
+
+    def slide(self, col, value):
+        if self.sliders[0].value() >= self.sliders[1].value():
+            slider = self.sliders[col-1]
+            slider.blockSignals(True)
+            slider.setValue(self.sliders[2-col].value() + (-1 if col==1 else 1))
+            slider.blockSignals(False)
+        self.set_limits(*(self.lower+(self.upper-self.lower)*s.value()/self.precision for s in self.sliders))
+
+    def commit(self):
+        try:
+            self.set_limits(*(float(e.text()) for e in self.edits))
+        except ValueError:
+            self.win.error("Enter numeric limits.")
+
+    def set_limits(self, lo, hi):
+        if not isfinite(lo) or not isfinite(hi) or lo>=hi:
+            self.win.error("Enter a low limit below the high limit.")
+            return
+        self.sync((lo,hi))
+        for col, v in enumerate((lo,hi),1):
+            self.win.channels.item(self.index,col).setText(f"{v:.12g}")
+
+class ChoicePage:
+    def build_chooser(self):
+        from .desktop import button, combo, label, row, table
+        box = self.page("", "")
+        self.mode = combo(["All images","One per group","Manual"])
+        self.mode.currentIndexChanged.connect(self.choice_mode_changed)
+        self.suggestions = label("")
+        actions = row(self.suggestions, self.mode, button("Use suggestions",self.reset_choices))
+        actions.setStretch(0,1)
+        box.addLayout(actions)
+        self.cards = None
+        self.rail_signature = None
+        self.focused_pick = None
+        self.overrides = {}
+        self.orientations = {}
+        horizontal = W.QSplitter()
+        box.addWidget(horizontal,1)
+        scroll = W.QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setMinimumWidth(175)
+        self.rail_widget = W.QWidget()
+        self.rail_box = W.QVBoxLayout(self.rail_widget)
+        self.rail_box.setContentsMargins(3,4,3,4)
+        scroll.setWidget(self.rail_widget)
+        horizontal.addWidget(scroll)
+        work = W.QWidget()
+        centre = W.QVBoxLayout(work)
+        centre.setContentsMargins(6,0,0,0)
+        centre.setSpacing(3)
+        centre.addWidget(label("GROUP QUANTIFICATION    ·    Section z-scores across all groups    ·    Bars show group means"))
+        self.plot = Plot()
+        self.plot.picked.connect(self.select_field)
+        self.plot.setMaximumHeight(175)
+        centre.addWidget(self.plot,1)
+        lower = W.QSplitter()
+        centre.addWidget(lower,3)
+        main = W.QWidget()
+        listing = W.QVBoxLayout(main)
+        listing.setContentsMargins(0,0,4,0)
+        listing.setSpacing(1)
+        self.tabs = W.QTabBar()
+        self.tabs.setExpanding(False)
+        self.tabs.currentChanged.connect(self.navigate)
+        listing.addWidget(self.tabs)
+        self.grid = W.QTableWidget()
+        self.grid.verticalHeader().hide()
+        self.grid.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
+        self.grid.setHorizontalScrollMode(W.QAbstractItemView.ScrollPerPixel)
+        self.grid.setVerticalScrollMode(W.QAbstractItemView.ScrollPerPixel)
+        self.grid.setSelectionMode(W.QAbstractItemView.NoSelection)
+        self.grid.cellClicked.connect(self.clicked_cell)
+        self.grid.setMinimumWidth(300)
+        listing.addWidget(self.grid,1)
+        lower.addWidget(main)
+        strip = W.QWidget()
+        right = W.QVBoxLayout(strip)
+        right.setContentsMargins(3,0,0,0)
+        self.pick_view = combo(["Merge"])
+        right.addLayout(row(W.QLabel("Current picks"),self.pick_view))
+        self.pick_view.currentIndexChanged.connect(self.show_picks)
+        self.current_picks = W.QListWidget()
+        self.current_picks.setViewMode(W.QListView.IconMode)
+        self.current_picks.setResizeMode(W.QListView.Adjust)
+        self.current_picks.setMovement(W.QListView.Static)
+        self.current_picks.setWordWrap(True)
+        self.current_picks.itemClicked.connect(self.visit_pick)
+        right.addWidget(self.current_picks)
+        lower.addWidget(strip)
+        lower.setSizes([740,280])
+        horizontal.addWidget(work)
+        horizontal.setSizes([215,1025])
+        self.picks = table("File","Group","Brightest 1%")
+        self.picks.itemChanged.connect(self.changed)
+        self.picks.hide()
+        box.addWidget(self.picks)
+        measurements = W.QCheckBox("Measurements")
+        measurements.toggled.connect(self.picks.setVisible)
+        box.addLayout(row(label("Display ranges affect appearance only."),measurements))
+
+    def choice_mode_changed(self, *_):
+        if not self.updating:
+            self.overrides.clear()
+            self.changed()
+
+    def reset_choices(self):
+        self.overrides.clear()
+        self.mode.setCurrentIndex(1)
+        self.changed()
+
+    def setup_groups(self, groups):
+        if [self.tabs.tabText(i) for i in range(self.tabs.count())] == groups:
+            return
+        self.tabs.blockSignals(True)
+        while self.tabs.count():
+            self.tabs.removeTab(0)
+        for group in groups:
+            self.tabs.addTab(group)
+        self.tabs.blockSignals(False)
+
+    def target_group(self):
+        return self.tabs.tabText(max(0,self.tabs.currentIndex()))
+
+    def clicked_cell(self, row, col):
+        if self.cards and 0<=row<len(self.cards.names) and col<self.grid.columnCount()-1:
+            self.select_field(self.cards.names[row])
+
+    def select_field(self, name):
+        if name not in self.included_names():
+            return
+        index = list(self.base.images).index(name)
+        group = self.meta.item(index,1).text().strip()
+        self.focus_group(group)
+        if self.mode.currentIndex() == 1:
+            self.overrides[group] = name
+            self.changed()
+        else:
+            self.preview_clicked(name)
+
+    def focus_group(self, group):
+        for i in range(self.tabs.count()):
+            if self.tabs.tabText(i)==group:
+                self.tabs.setCurrentIndex(i)
+                break
+
+    def visit_pick(self, item):
+        name = item.data(Qt.UserRole)
+        self.focus_group(self.meta.item(list(self.base.images).index(name),1).text().strip())
+        if self.cards and name in self.cards.names:
+            self.grid.scrollToItem(self.grid.item(self.cards.names.index(name),0))
+
+    def orient(self, name, action):
+        old = self.orientations.get(name,"normal")
+        self.orientations[name] = combine(old,action) if action!="normal" else action
+        self.changed()
+
+    def focus_pick(self, source_index):
+        if source_index in self.channel_indexes:
+            self.pick_view.setCurrentIndex(self.channel_indexes.index(source_index)+1)
+
+    def show_picks(self, *_):
+        if not self.cards or self.result is None:
+            return
+        from PySide6.QtCore import QSize
+        from PySide6.QtGui import QIcon
+        self.current_picks.clear()
+        self.current_picks.setIconSize(QSize(114,96))
+        self.current_picks.setGridSize(QSize(132,146))
+        records = sections(self.result.measurements)
+        for name in self.result.selected:
+            rec = records.loc[name]
+            j = self.pick_view.currentIndex()-1
+            image = self.cards.chosen[name][j]
+            title = f"{rec.group}\n{rec.subject} {rec.section}"
+            item = W.QListWidgetItem(QIcon(pixmap(image)),title.strip())
+            item.setToolTip(name)
+            item.setData(Qt.UserRole,name)
+            self.current_picks.addItem(item)
+
+    def populate_choices(self, result, options, cards):
+        self.cards = cards
+        self.result,self.options = result,options
+        self.plot.populate(result,cards)
+        records = sections(result.measurements)
+        self.suggestions.setText("Suggested subjects   " + "  ·  ".join(
+            f"{records.loc[n].group} — {records.loc[n].subject}" for n in self.proposals))
+        signature = (tuple(result.images), tuple(result.ranges), tuple(self.channel_indexes),tuple(options['colors']))
+        if signature != self.rail_signature:
+            self.rail_signature = signature
+            while self.rail_box.count():
+                item = self.rail_box.takeAt(0)
+                if item.widget():
+                    item.widget().deleteLater()
+            self.rails = []
+            self.rail_box.addWidget(W.QLabel("CHANNELS"))
+            for j, title in enumerate(result.ranges):
+                rail = Rail(self,self.channel_indexes[j],title,options['colors'][j],cards.histograms[j])
+                self.rail_box.addWidget(rail)
+                self.rails.append(rail)
+            self.rail_box.addStretch()
+            self.pick_view.blockSignals(True)
+            self.pick_view.clear()
+            self.pick_view.addItems(["Merge",*result.ranges])
+            self.pick_view.blockSignals(False)
+        for rail,bounds in zip(self.rails,result.ranges.values()):
+            rail.sync(bounds)
+        self.show_picks()
+        self.fill_grid()
+        self.status.setStyleSheet("")
+        self.status.setText(f"{len(result.selected)} selected   ·   Click a section to select it. Click a channel name to compare picks.")
+
+    def fill_grid(self):
+        from .desktop import button, cell
+        grid = self.grid
+        records = sections(self.result.measurements)
+        pos = grid.verticalScrollBar().value()
+        titles = list(self.result.ranges)
+        if self.options['merge'] and len(titles)>1:
+            titles.append("Merge")
+        grid.setUpdatesEnabled(False)
+        try:
+            grid.clearContents()
+            grid.setColumnCount(len(titles)+2)
+            grid.setHorizontalHeaderLabels(["Section",*titles,"Rotate"])
+            header = grid.horizontalHeader()
+            header.setMinimumSectionSize(86)
+            for col, size in ((0,100),(len(titles)+1,92)):
+                header.setSectionResizeMode(col,W.QHeaderView.Fixed)
+                grid.setColumnWidth(col,size)
+            grid.setRowCount(len(self.cards.names))
+            for row, name in enumerate(self.cards.names):
+                grid.setRowHeight(row,130)
+                rec = records.loc[name]
+                selected = name in self.result.selected
+                title = f"{rec.subject}\n{rec.section}".strip()
+                item = cell(title+("\nSelected" if selected else ""), False)
+                item.setToolTip(name+"\n"+"\n".join(f"{key}: {values[name]:.3f} SD" for key,values in self.cards.scores.items()))
+                item.setBackground(QColor("#cae8e7" if selected else "#f5f7fa"))
+                grid.setItem(row,0,item)
+                for col,image in enumerate(self.cards.panels[name],1):
+                    panel = Tile(pixmap(image),selected)
+                    grid.setCellWidget(row,col,panel)
+                tools = W.QWidget()
+                controls = W.QGridLayout(tools)
+                controls.setContentsMargins(3,3,3,3)
+                controls.setSpacing(2)
+                for k,(symbol,action) in enumerate((("L","rotate-left"),("R","rotate-right"),
+                                                     ("H","flip-horizontal"),("V","flip-vertical"))):
+                    b = button(symbol,partial(self.orient,name,action))
+                    b.setIcon(orientation_icon(action))
+                    b.setText("")
+                    b.setToolTip(action.replace("-"," ").capitalize())
+                    b.setAccessibleName(f"{name} {action}")
+                    controls.addWidget(b,k//2,k%2)
+                controls.addWidget(button("Reset",partial(self.orient,name,"normal")),2,0,1,2)
+                grid.setCellWidget(row,len(titles)+1,tools)
+            grid.verticalScrollBar().setValue(pos)
+        finally:
+            grid.setUpdatesEnabled(True)
+
+
+def orientation_icon(action):
+    from PySide6.QtGui import QIcon, QPolygonF
+    from PySide6.QtCore import QPointF
+    canvas = QPixmap(22,22)
+    canvas.fill(Qt.transparent)
+    painter = QPainter(canvas)
+    painter.setRenderHint(QPainter.Antialiasing)
+    painter.setPen(QPen(QColor("#183047"),1.8))
+    painter.setBrush(QColor("#183047"))
+    painter.translate(11,11)
+    if action.startswith("rotate"):
+        if action=="rotate-right":
+            painter.scale(-1,1)
+        painter.drawArc(QRectF(-7,-7,14,14), 130*16, -275*16)
+        painter.drawPolygon(QPolygonF([QPointF(-8,-9),QPointF(-8,-3),QPointF(-2,-3)]))
+    else:
+        if action=="flip-vertical":
+            painter.rotate(90)
+        painter.drawLine(-8,0,8,0)
+        for sign in (1,-1):
+            painter.drawLine(sign*5,-4,sign*9,0)
+            painter.drawLine(sign*9,0,sign*5,4)
+    painter.end()
+    return QIcon(canvas)
+
+
+class Tile(W.QWidget):
+    def __init__(self, pixels, selected):
+        super().__init__()
+        self.image,self.selected = pixels,selected
+        self.setAttribute(Qt.WA_TransparentForMouseEvents)
+
+    def paintEvent(self, event):
+        p = QPainter(self)
+        p.fillRect(self.rect(),QColor("#106b70" if self.selected else "#e3e9ef"))
+        rect = self.rect().adjusted(3,3,-3,-3)
+        p.fillRect(rect,Qt.black)
+        size = self.image.size().scaled(rect.size(),Qt.KeepAspectRatio)
+        rect.setSize(size)
+        rect.moveCenter(self.rect().center())
+        p.setRenderHint(QPainter.SmoothPixmapTransform)
+        p.drawPixmap(rect,self.image)
+        p.end()

@@ -74,7 +74,7 @@ class Browser:
                         draw.rectangle(box, outline='#008b91', width=max(2, args['width']//70))
             return image, areas if page == 3 else []
 
-        names = list(self.images)
+        names = list(result.images)
         labels = list(result.ranges)
         groups = result.measurements.set_index('image').group.to_dict()
         if page == 0:

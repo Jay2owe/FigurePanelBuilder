@@ -30,7 +30,7 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes):
+def _read(source, axes, recursive=False):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -42,7 +42,7 @@ def _read(source, axes):
         return
     root = Path(source)
     paths = [root] if root.is_file() else sorted(
-        p for p in root.iterdir() if p.is_file() and p.suffix.lower() in (".tif", ".tiff"))
+        p for p in (root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (".tif", ".tiff"))
     if not paths:
         raise ValueError("No TIFF images found")
     for path in paths:
@@ -50,7 +50,8 @@ def _read(source, axes):
             if len(tif.series) != 1:
                 raise ValueError(f"{path.name}: select a single series and pass it as an array")
             s = tif.series[0]
-            yield path.name, s.asarray(), axes or s.axes
+            name = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
+            yield name, s.asarray(), axes or s.axes
 
 
 def _project(a, axes, projection):
@@ -67,6 +68,8 @@ def _project(a, axes, projection):
             a = a[None]
             axes = axis + axes
     a = a.transpose(*(axes.index(c) for c in "ZCYX"))
+    if projection == "first":
+        return a[0].copy()
     return {"max": np.max, "mean": np.mean, "sum": np.sum}[projection](a, axis=0)
 
 
@@ -155,16 +158,16 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
 
 def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
              percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1,
-             progress=None):
-    if projection not in ("max", "mean", "sum"):
-        raise ValueError("projection must be max, mean or sum")
+             progress=None, recursive=False):
+    if projection not in ("max", "mean", "sum", "first"):
+        raise ValueError("projection must be max, mean, sum or first")
     low, high = percentiles
     if not 0 <= low < high <= 100 or not 0 < brightest_percent <= 100:
         raise ValueError("Invalid percentiles or brightest_percent")
     images, records = {}, []
     counts = {}
     labels = None
-    for name, a, order in _read(source, axes):
+    for name, a, order in _read(source, axes, recursive):
         planes = _project(a, order, projection)
         if labels is None:
             labels = ([f"Channel {j+1}" for j in range(len(planes))]
