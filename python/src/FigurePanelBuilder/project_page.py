@@ -48,6 +48,12 @@ class Projects:
         if self.job or self.result is None or self.debounce.isActive():
             self.error("Wait for a valid preview before saving a project.")
             return
+        if not self.result.selected:
+            self.error("Choose at least one image before saving the project.")
+            return
+        if self.bar_error:
+            self.error(self.bar_error)
+            return
         name,kind = W.QFileDialog.getSaveFileName(self,"Save project","figure-project",
                                                   FILTER+";;Fiji project (*.fpb.xml)")
         if not name:

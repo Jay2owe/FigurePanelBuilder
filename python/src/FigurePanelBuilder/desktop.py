@@ -309,12 +309,14 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                     for row,name in enumerate(self.base.images):
                         if name in included and any(not self.meta.item(row,j).text().strip() for j in (1,2)):
                             raise ValueError("Enter a group and subject for each image.")
-                if index>=2 and self.result is None:
+                if index>=2:
                     self.updating = True
                     try:
-                        self.snapshot()
+                        candidate,_ = self.snapshot(validating=index)
                     finally:
                         self.updating = False
+                    if index>=3 and not candidate.selected:
+                        raise ValueError("Choose at least one image before arranging the figure.")
             except Exception as exc:
                 for i,step in enumerate(self.steps):
                     step.setChecked(i==current)
@@ -324,6 +326,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             if index==2:
                 index = 1
             self.exit_grid()
+        if current<3<=index:
+            self.result = None
         self.pages.setCurrentIndex(index)
         self.inspect.setVisible(index in (0,1))
         self.reflow()
@@ -666,7 +670,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.result = None
             self.debounce.start(90)
 
-    def snapshot(self):
+    def snapshot(self,validating=None):
         if self.active_input != (self.axes.currentText(),self.projection.currentIndex()):
             raise ValueError("Reload the images to apply the axes or depth change.")
         included = set(self.included_names())
@@ -758,7 +762,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             for i,name in enumerate(self.base.images):
                 self.picks.item(i,0).setCheckState(Qt.Checked if name in chosen else Qt.Unchecked)
         selected = [n for n in self.order if n in included and n in chosen]
-        if not selected:
+        if not selected and validating is None and self.pages.currentIndex()>=3:
             raise ValueError("Choose at least one image.")
         data["selected"] = data.image.isin(selected)
         for i in range(self.rows.rowCount()):
@@ -774,10 +778,20 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.pixel.setEnabled(enabled)
         self.length.setEnabled(enabled)
         design = self.arrangement(data, selected)
+        self.bar_error = None
+        try:
+            sizes = self.pixel_sizes(selected) if enabled else None
+            scale_length = float(self.length.text()) if enabled else None
+            if enabled and (not isfinite(scale_length) or scale_length<=0):
+                raise ValueError("Set a positive scale bar length in Layout.")
+        except ValueError as exc:
+            if validating==4 or (validating is None and self.pages.currentIndex()>=3):
+                raise
+            self.bar_error = str(exc)
+            sizes = scale_length = None
         options = dict(colors=colors,merge=self.merge.isChecked(),gap=self.gap.value(),
                        dpi=self.dpi.value(),panel_width=self.width_px.value(),
-                       design=design, pixel_size_um=self.pixel_sizes(selected) if enabled else None,
-                       scale_bar_um=float(self.length.text()) if enabled else None,
+                       design=design, pixel_size_um=sizes, scale_bar_um=scale_length,
                        row_labels={n:self.captions[n] for n in selected})
         settings = dict(self.base.settings,channels=list(limits),ranges=limits,selection=mode)
         settings["quick_grid"] = bool(self.grid_groups)

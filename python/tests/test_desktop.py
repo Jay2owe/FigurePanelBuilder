@@ -742,6 +742,45 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         w.close()
 
 
+def test_can_return_to_fix_empty_picks_and_invalid_scale(app):
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        w.mode.setCurrentIndex(2)
+        for i in range(w.picks.rowCount()):
+            w.picks.item(i,0).setCheckState(Qt.Unchecked)
+        ready(w)
+        assert not w.current_picks.count()
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==2
+        w.back.click()
+        ready(w)
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==2
+        w.reset_choices()
+        ready(w)
+        w.next.click()
+        ready(w)
+        w.pixel.clear()
+        ready(w)
+        assert w.result is None
+        w.back.click()
+        ready(w)
+        assert w.pages.currentIndex()==2 and w.result is not None
+        w.next.click()
+        ready(w)
+        assert w.pages.currentIndex()==3 and w.result is None
+        w.pixel.setText("0.5")
+        ready(w)
+        assert w.result is not None
+    finally:
+        w.close()
+
+
 def test_cancel_button_protects_a_loaded_project(app,monkeypatch):
     from PySide6.QtWidgets import QMessageBox
     w = fpb.launch(fpb.demo())
