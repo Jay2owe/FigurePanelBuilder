@@ -15,8 +15,10 @@ import pandas as pd
 PALETTE = ("#57D9FF", "#FF659E", "#F6D557", "#8CEF8D", "#B0A8FF")
 
 
-def _font(size):
-    for name in ("DejaVuSans.ttf", "Arial.ttf", "LiberationSans-Regular.ttf"):
+def _font(size,bold=False):
+    names = (("DejaVuSans-Bold.ttf","arialbd.ttf","LiberationSans-Bold.ttf") if bold else
+             ("DejaVuSans.ttf","Arial.ttf","LiberationSans-Regular.ttf"))
+    for name in names:
         try:
             return ImageFont.truetype(name, size), True
         except OSError:
@@ -73,7 +75,11 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                (result.images[n] for n in names)]
     w = row_width + (width + gap) * len(titles) - gap + margin
     h = header + sum(heights) + gap * (len(names)-1) + margin
+    cell = width
     if design:
+        # Java's overview reserves a square even for rotated or non-square images.
+        # Keep the native aspect ratio for the image box and its annotations.
+        heights = [cell] * len(names)
         from .arrangement import arrange
         w, h, positions, external = arrange(result, titles, captions, dict(zip(names, heights)),
                                              width, gap, design, _font)
@@ -88,10 +94,12 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
 
     def text(x, y, label, center=False, fill="#202834", face=font):
         anchor = "middle" if center else "start"
-        raster_face = face if scale == 1 else _font(face.size*scale)[0]
+        bold = "bold" in face.getname()[1].lower()
+        weight = 'font-weight="bold" ' if bold else ''
+        raster_face = face if scale == 1 else _font(face.size*scale,bold)[0]
         draw.text((x*scale,y*scale), label, font=raster_face, anchor="mm" if center else "lm", fill=fill)
         svg.append(f'<text x="{x}" y="{y}" text-anchor="{anchor}" dominant-baseline="central" '
-                   f'font-family="sans-serif" font-size="{face.size}" fill="{fill}">{escape(label)}</text>')
+                   f'{weight}font-family="sans-serif" font-size="{face.size}" fill="{fill}">{escape(label)}</text>')
 
     controls = {"labels":[]}
     if design:
@@ -102,7 +110,9 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 bounds = (left-span/2 if center else left, middle-face.size/2, span, face.size)
             else:
                 direction = -90 if rotation=="Rotate left" else 90
-                raster_face = _font(face.size*scale)[0]
+                bold = key[0]=="channel"
+                weight = 'font-weight="bold" ' if bold else ''
+                raster_face = _font(face.size*scale,bold)[0]
                 tile = Image.new("RGBA", (math.ceil(raster_face.getlength(label))+6, (face.size+6)*scale))
                 ImageDraw.Draw(tile).text((tile.width//2,tile.height//2),label,font=raster_face,
                                           fill="#202834",anchor="mm")
@@ -110,7 +120,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 canvas.paste(tile,(left*scale-tile.width//2,middle*scale-tile.height//2),tile)
                 svg.append(f'<text transform="translate({left} {middle}) rotate({direction})" '
                            f'text-anchor="middle" dominant-baseline="central" font-family="sans-serif" '
-                           f'font-size="{face.size}" fill="#202834">{escape(label)}</text>')
+                           f'{weight}font-size="{face.size}" fill="#202834">{escape(label)}</text>')
                 bounds = (left-face.size/2,middle-span/2,face.size,span)
             # The editor should move and resize a wrapped caption as one label.
             if key[0]=="subject" and controls["labels"] and controls["labels"][-1][0]==key:
@@ -130,6 +140,14 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
     for i, (name, height) in enumerate(zip(names, heights)):
         if design:
             row_width, y, right = positions[name]
+            source_h, source_w = result.images[name].shape[-2:]
+            factor = cell / max(source_w, source_h)
+            # Match Fiji overview scaling on reduction. Cap magnification to keep
+            # labels readable on small crops without covering the image.
+            style = min(1., max(.6, int(source_w*factor+.5)/source_w))
+            inset_px = int(max(8,design["annotation_size"]//2)*style+.5)
+            width = max(1, int(source_w * factor + .5))
+            height = max(1, int(source_h * factor + .5))
         else:
             right = w-2
             text(margin, y + height//2, captions[name])
@@ -142,19 +160,27 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         if scale_bar_um is not None:
             if px is None or not math.isfinite(scale_bar_um) or scale_bar_um <= 0:
                 raise ValueError("Scale bars require positive scale_bar_um and pixel_size_um")
-            length = round(width * scale_bar_um / (px * originals.shape[2]))
+            pixels = width * scale_bar_um / (px * originals.shape[2])
+            length = int(pixels+.5) if design else round(pixels)
             if not 1 <= length <= width - 24 or height < 55:
                 raise ValueError(f"Scale bar does not fit {name}")
         if areas is not None:
-            areas.append((name, (max(0,row_width-1) if design else 1, y-1, min(w-1,right), min(h-1,y+height))))
+            areas.append((name, (max(0,row_width-1) if design else 1, y-1, min(w-1,right), min(h-1,y+(cell if design else height)))))
         if preview is not None:
             originals = [preview(name, k, min(width, 480)) for k in range(len(labels))]
         layers = color_planes(originals, result.ranges.values(), rgb, merged)
+        row_top = y
         for j, (title, original) in enumerate(zip(titles, layers)):
             if checkpoint:
                 checkpoint()
             panel = original.resize((width*scale,height*scale), Image.Resampling.LANCZOS)
-            x = row_width + j*(width+gap)
+            x = row_width + j*(cell+gap)
+            if design:
+                if (width,height)!=(cell,cell):
+                    draw.rectangle((x*scale,row_top*scale,(x+cell)*scale-1,(row_top+cell)*scale-1),fill="black")
+                    svg.append(f'<rect x="{x}" y="{row_top}" width="{cell}" height="{cell}" fill="black"/>')
+                x += (cell-width)//2
+                y = row_top + (cell-height)//2
             if panel_boxes is not None:
                 panel_boxes.append((name,(x,y,x+width,y+height)))
             canvas.paste(panel,(x*scale,y*scale))
@@ -173,13 +199,14 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 for token, value in dict(channel=title, image=name, group=record.group,
                                          subject=record.subject, section=record.section).items():
                     note = note.replace("{" + token + "}", str(value))
-                face = _font(design["annotation_size"])[0]
+                note = " ".join(note.split())
+                face = _font(int(design["annotation_size"]*style+.5),True)[0]
                 corner = design["note_corner"]
                 span = math.ceil(face.getlength(note))
                 if span > width-12 or face.size > height-12:
                     raise ValueError("Shorten the annotation or reduce its font size.")
-                left = x+6 if corner.endswith("left") else x+width-span-6
-                inset = face.size//2+6
+                left = x+inset_px if corner.endswith("left") else x+width-span-inset_px
+                inset = face.size//2+inset_px
                 if scale_bar_um and not free and corner == design["bar_corner"]:
                     inset += 40
                 if inset+face.size//2 > height:
@@ -193,8 +220,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
                 text(left,center_y,note,fill=design["ink"],face=face)
             if scale_bar_um is not None and design:
-                thickness = design["thickness"]
-                inset = max(8,design["annotation_size"]//2)
+                thickness = max(1,int(design["thickness"]*style+.5))
+                inset = inset_px
                 corner = design["bar_corner"]
                 if "bar" in free:
                     fx,fy = free["bar"]
@@ -203,7 +230,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 else:
                     bx = inset if corner.endswith("left") else width-inset-length
                     by = inset if corner.startswith("Top") else height-inset-thickness
-                face = _font(max(8,int(design["annotation_size"]*.78+.5)))[0]
+                face = _font(int(max(8,int(design["annotation_size"]*.78+.5))*style+.5),True)[0]
                 caption = f"{scale_bar_um:g} um"
                 span = math.ceil(face.getlength(caption))
                 tx = min(width-span,max(0,bx+(length-span)//2))
@@ -244,7 +271,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         y += height + gap
     svg.append("</svg>")
     layout = dict(colors=list(colors), merge=merge, pixel_size_um=pixel_size_um,
-                  scale_bar_um=scale_bar_um, panel_width=width, gap=gap, dpi=dpi, row_labels=captions)
+                  scale_bar_um=scale_bar_um, panel_width=cell, gap=gap, dpi=dpi, row_labels=captions)
     if design:
         layout["design"] = design
     return canvas, "\n".join(svg), panels, layout

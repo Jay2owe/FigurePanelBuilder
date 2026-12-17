@@ -38,26 +38,33 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
         rows[design["rows"].get(group, index)].append(group)
     margin = design["margin"]
     label_gap = design["label_gap"]
-    fonts = {key: font(design[key])[0] for key in ("heading", "channel", "subject")}
+    fonts = {key: font(design[key],key!="subject")[0] for key in ("heading", "channel", "subject")}
     vertical = design.get("subject_rotation","Horizontal")!="Horizontal"
     rotated = design.get("channel_rotation","Horizontal")!="Horizontal"
     display_titles = [design.get("label_text",{}).get(title,title) for title in titles]
     header_height = (ceil(max(fonts["channel"].getlength(t) for t in display_titles))+4
                      if rotated else design["channel"])
+    heading_height = sum(fonts["heading"].getmetrics())+4
+    if not rotated:
+        header_height = sum(fonts["channel"].getmetrics())
     labels = {}
     for name, caption in captions.items():
         record = records.loc[name]
         default = " ".join(str(record[k]) for k in ("subject","section") if str(record[k]))
         labels[name] = default if caption==name else caption
-    if vertical or not design["subjects"]:
-        lines = {name:[text] for name,text in labels.items()}
-    else:
-        lines = row_lines(labels,fonts["subject"],width,heights)
-    side = ceil(max((fonts["subject"].getlength(line) for values in lines.values()
-                     for line in values), default=0)) + label_gap if design["subjects"] else 0
-    if design["subjects"] and vertical:
-        side = max(map(len,lines.values()))*(design["subject"]+3)+label_gap
-    block = side + len(titles) * (width + gap) - gap
+    def label_layout(labels):
+        if vertical or not design["subjects"]:
+            lines = {name:[text] for name,text in labels.items()}
+        else:
+            lines = row_lines(labels,fonts["subject"],width,heights)
+        side = ceil(max((fonts["subject"].getlength(line) for values in lines.values()
+                         for line in values), default=0)) if design["subjects"] else 0
+        if side and vertical:
+            side = max(map(len,lines.values()))*(design["subject"]+3)
+        return lines,side+label_gap if side else 0
+
+    layouts = {group: label_layout({n:labels[n] for n in names}) for group,names in groups.items()}
+    inner_gap = min(gap, design["row_gap"])
     locations, labels = {}, []
     y = margin
     right = 0
@@ -65,6 +72,8 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
         x = margin
         bottom = y
         for group in rows[row]:
+            lines,side = layouts[group]
+            block = side + len(titles) * (width + gap) - gap
             top = y
             if design["groups"]:
                 title, align = design["headings"].get(group, (group, "Left"))
@@ -72,8 +81,8 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
                 if space < 0:
                     raise ValueError("Shorten the group title or widen the panels.")
                 offset = {"Left": 0, "Middle": space//2, "Right": space}[align]
-                labels.append((x+offset, top+design["heading"]//2, title, False, fonts["heading"], ("heading",group), "Horizontal"))
-                top += design["heading"] + label_gap
+                labels.append((x+offset, top+heading_height//2, title, False, fonts["heading"], ("heading",group), "Horizontal"))
+                top += heading_height
             if design["channels"]:
                 for j, title in enumerate(display_titles):
                     if (design["channel"] if rotated else fonts["channel"].getlength(title)) > width-4:
@@ -99,9 +108,9 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
                             cy = top+height//2
                         labels.append((cx,cy,line,vertical,face,("subject",name),
                                        design.get("subject_rotation","Horizontal")))
-                top += height + design["row_gap"]
-            bottom = max(bottom, top-design["row_gap"])
+                top += height + inner_gap
+            bottom = max(bottom, top-inner_gap)
             right = max(right, x+block)
             x += block + design["group_gap"]
-        y = bottom + design["group_gap"]
+        y = bottom + design["row_gap"]
     return right+margin, bottom+margin, locations, labels

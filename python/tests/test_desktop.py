@@ -56,6 +56,78 @@ def capture(w, page):
     w.resize(1240,790)
 
 
+
+@pytest.mark.skipif(not os.getenv("FPB_PLUGIN"),reason="Compare to the released Java plugin")
+def test_rectangular_cell(app,tmp_path):
+    import subprocess
+    from FigurePanelBuilder.layout import compose
+    source=tmp_path/"Cell.java"
+    source.write_text("""
+import fpb.figure.*;
+import java.io.File;
+import java.util.Collections;
+public class Cell {
+    public static void main(String[] args) throws Exception {
+        for(int width : new int[]{160,100}) {
+            int height=260-width;
+            File file=new File(width+".png");
+            PanelRecord record=new PanelRecord(file,"G","S","1","A","A",1,width,height,1,1,null);
+            PanelConfig config=PanelConfig.builder().marginPx(6).cellSizePx(220)
+                .groupHeaderVisible(false).rowLabelVisible(false).channelHeaderVisible(false)
+                .annotateOverviewPanel(false).build();
+            PanelWriter.WriteReport report=new PanelWriter.WriteReport();
+            java.awt.image.BufferedImage out=PanelWriter.renderOverviewPanel(
+                Collections.singletonList(record),config,report,1);
+            java.awt.Rectangle box=report.imageBoxes().get(0).bounds();
+            System.out.printf("%d %d %d %d %d %d%n",out.getWidth(),out.getHeight(),
+                box.x,box.y,box.x+box.width,box.y+box.height);
+        }
+    }
+}
+""","utf8")
+    for width in (160,100):
+        Image.new("RGB",(width,260-width),"red").save(tmp_path/f"{width}.png")
+    cp=os.pathsep.join([os.environ["FPB_PLUGIN"],os.environ["FPB_IMAGEJ_JAR"]])
+    text=subprocess.check_output(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+        "-Xmx256m","-cp",cp,str(source)],cwd=tmp_path,text=True,timeout=30,
+        creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    w=fpb.launch({"G_S_1":np.arange(16000,dtype=np.uint16).reshape(1,100,160)})
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        w.show_bar.setChecked(False)
+        for key in ("groups","subjects","channels"):
+            w.fields[key].setChecked(False)
+        w.fields["mode"].setCurrentIndex(0)
+        ready(w)
+        for i,line in enumerate(text.strip().splitlines()):
+            cw,ch,x,y,r,b=map(int,line.split())
+            assert w.layout_image.size==(cw,ch)
+            assert w.preview.panels[0][1]==(x,y,r,b)
+            args=dict(w.options)
+            args["width"]=args.pop("panel_width")
+            canvas,svg,panels,layout=compose(w.result,**args,scale=2)
+            assert canvas.size==(2*cw,2*ch)
+            assert f'<image x="{x}" y="{y}" width="{r-x}" height="{b-y}"' in svg
+            assert canvas.getpixel((14,14))==(0,0,0)
+            assert layout["panel_width"]==220 and panels[0][0].size==((160,100),(100,160))[i]
+            if os.getenv("FPB_CAPTURE"):
+                assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/f"cell-{i}.png"))
+            if not i:
+                from PySide6.QtTest import QTest
+                from PySide6.QtWidgets import QPushButton
+                from PySide6.QtCore import QPointF
+                view=w.preview
+                QTest.mouseMove(view.viewport(),view.mapFromScene(QPointF((x+r)/2,(y+b)/2)))
+                QApplication.processEvents()
+                QTest.mouseClick(view.turns.findChildren(QPushButton)[1],Qt.LeftButton)
+                ready(w)
+        assert i==1
+    finally:
+        w.close()
+
+
 def test_layout_hover_turns_all_channels_and_exports(app,tmp_path):
     from PySide6.QtCore import QPointF
     from PySide6.QtWidgets import QPushButton
@@ -919,6 +991,21 @@ def test_calibrated_series_and_rotated_scale_bars(app,tmp_path):
         w.orient(names[0],"rotate-right")
         ready(w)
         assert w.options["pixel_size_um"]=={names[0]:1.,names[1]:.5}
+        from FigurePanelBuilder.layout import compose
+        import xml.etree.ElementTree as ET
+        args=dict(w.options)
+        args["width"]=args.pop("panel_width")
+        args["scale_bar_um"]=20
+        canvas,svg,_,_=compose(w.result,**args)
+        root=ET.fromstring(svg)
+        bars=[node for node in root if node.tag.endswith("}rect") and node.get("fill")=="white"
+              and node.get("width")!="100%"]
+        # The turned image occupies 165 of the 220 cell pixels. Only those
+        # 165 pixels carry the horizontal calibration after rotating.
+        assert [int(bar.get("width")) for bar in bars]==[28,55]
+        for bar in bars:
+            x,y,length=[int(bar.get(key)) for key in ("x","y","width")]
+            assert np.all(np.array(canvas)[y,x:x+length]==255)
         w.calibration[names[1]]=(2.,3.)
         assert w.calibration_pair(names[1])==(2.,3.)
     finally:

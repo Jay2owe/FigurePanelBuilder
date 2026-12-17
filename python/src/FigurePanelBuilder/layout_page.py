@@ -52,13 +52,13 @@ class LayoutPage:
         box.addLayout(row(W.QLabel("Pixel size (µm/px)"),self.pixel))
         self.width_px = self.number(96,4096,220)
         self.gap = self.number(0,160,4)
-        box.addLayout(row(W.QLabel("Panel width"),self.width_px,W.QLabel("Gap"),self.gap))
+        box.addLayout(row(W.QLabel("Cell size (px)"),self.width_px,W.QLabel("Gap"),self.gap))
         from .editors import Editor
         self.fields = {}
         self.field_defaults = {}
         self.dialogs = {}
         for title, settings in [
-            ("Spacing", [("row_gap","Row gap",8),("group_gap","Column gap",12),("margin","Margin",6)]),
+            ("Spacing", [("row_gap","Row gap",8),("group_gap","Group column gap",12),("margin","Margin",6)]),
             ("External labels", [("groups","Show group names",True),("heading","Group size",15),
                                  ("channels","Show channel names",True),("channel","Channel size",16),
                                  ("channel_rotation","Orientation",["Horizontal","Rotate left","Rotate right"]),
@@ -199,7 +199,7 @@ class LayoutPage:
                 design[key] = field.currentText()
             else:
                 design[key] = field.text()
-        design["annotation"] = ["","{channel}","{image}","{group} {subject}",design["custom"]][self.fields["mode"].currentIndex()]
+        design["annotation"] = ["","{channel}","{group} {subject} {section}","{group} {subject}",design["custom"] or "{channel}"][self.fields["mode"].currentIndex()]
         return dict(design, free_positions=dict(self.free_positions), label_text=dict(self.label_text), rows={g:self.assignments[g] for g in groups},
                     headings={g:self.headings[g] for g in groups if g in self.headings},
                     bar_corner=self.bar_corner.currentText(),
