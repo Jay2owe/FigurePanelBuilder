@@ -1,5 +1,5 @@
 """Stage a complete wizard export before making the new folder visible."""
-from contextlib import nullcontext
+from contextlib import ExitStack, nullcontext
 import json
 from pathlib import Path
 import re
@@ -79,6 +79,15 @@ def save_records(root, result, records, chart, dpi):
         encoding="utf8")
 
 
+def write_channel(writer, image, labels, pixel):
+    resolution = {}
+    if pixel:
+        resolution = dict(resolution=(10000/pixel[0],10000/pixel[1]),resolutionunit="CENTIMETER")
+    writer.write(np.asarray(image),contiguous=True,photometric="rgb",
+                 metadata={"Labels":list(labels), **({"unit":"um"} if pixel else {})},
+                 **resolution)
+
+
 def project_images(root, result, options, choices, calibration, checkpoint, advance):
     folder = root/"All project images"
     folder.mkdir()
@@ -91,9 +100,6 @@ def project_images(root, result, options, choices, calibration, checkpoint, adva
         base = f"{i:04}_{safe}"
         stack = folder/(base+"_channels.tif")
         pixel = calibration.get(name)
-        resolution = {}
-        if pixel:
-            resolution = dict(resolution=(10000/pixel[0],10000/pixel[1]),resolutionunit="CENTIMETER")
         index.append(dict(image=name,prefix=base,width_um=pixel[0] if pixel else None,
                           height_um=pixel[1] if pixel else None))
         merged = choices["all_png"] and options["merge"] and count>1
@@ -105,9 +111,7 @@ def project_images(root, result, options, choices, calibration, checkpoint, adva
                     suffix = "merge" if j == count else f"c{j+1:02}"
                     image.save(folder/f"{base}_{suffix}.png")
                 if writer and j<count:
-                    writer.write(np.asarray(image),contiguous=True,photometric="rgb",
-                                 metadata={"Labels":list(result.ranges), **({"unit":"um"} if pixel else {})},
-                                 **resolution)
+                    write_channel(writer,image,result.ranges,pixel)
         advance(f"Exported {name}")
     pd.DataFrame(index).to_csv(folder/"images.csv",index=False)
 
@@ -141,26 +145,44 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         root = Path(temp)/"figure"
         support = root/"Supporting files"
         support.mkdir(parents=True)
-        if choices["panels"]:
+        panel_png = choices["panels"] and choices["png"]
+        panel_tiff = choices["panels"] and choices["tiff"]
+        if panel_png:
             (support/"panels").mkdir()
+        if panel_tiff:
             (root/"panels").mkdir()
         records = []
+        writer = None
 
         def receive(image, record):
-            if choices["panels"]:
-                image.save(root/record["file"])
-                png = (support/record["file"]).with_suffix(".png")
+            nonlocal writer
+            png = (support/record["file"]).with_suffix(".png")
+            record["file"] = ""
+            if panel_png:
                 image.save(png)
-                record["png"] = png.relative_to(root).as_posix()
-            else:
-                record["file"] = ""
+                record["png"] = record["file"] = png.relative_to(root).as_posix()
+            # compose emits the enabled channels in order, followed by the optional merge.
+            column = record["column"]
+            if panel_tiff and column <= len(result.ranges):
+                stack = Path("panels")/f"r{record['row']:03}_channels.tif"
+                if column == 1:
+                    writer = handles.enter_context(tifffile.TiffWriter(root/stack,imagej=True))
+                write_channel(writer,image,result.ranges,calibration.get(record["image"]))
+                record["stack"] = stack.as_posix()
+                record["stack_channel"] = column
+                if not panel_png:
+                    record["file"] = stack.as_posix()
+                if column == len(result.ranges):
+                    handles.close()
+                    writer = None
             records.append(record)
             advance(f"Rendered {record['image']} · {record['channel']}")
 
         args = dict(options)
         args["width"] = args.pop("panel_width")
-        canvas,svg,_,layout = compose(result,**args,scale=choices["scale"],panel_sink=receive,
-                                      include_svg=choices["svg"],checkpoint=checkpoint)
+        with ExitStack() as handles:
+            canvas,svg,_,layout = compose(result,**args,scale=choices["scale"],panel_sink=receive,
+                                          include_svg=choices["svg"],checkpoint=checkpoint)
         for fmt in formats:
             checkpoint()
             if fmt=="svg":

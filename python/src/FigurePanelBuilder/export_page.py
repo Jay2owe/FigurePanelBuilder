@@ -59,13 +59,13 @@ class ExportPage:
         destination = row(self.destination,button("Browse",self.browse))
         destination.setSpacing(8)
         form.addRow("Output folder",destination)
-        self.dpi = self.number(36,2400,300)
+        self.dpi = self.number(72,2400,300)
         self.dpi.valueChanged.connect(self.file_summary)
         self.scale_box = combo(["1×","2×","3×","4×"])
         self.scale_box.currentIndexChanged.connect(self.file_summary)
         size = row(self.dpi,W.QLabel("dpi"),W.QLabel("Export scale"),self.scale_box)
         size.setSpacing(12)
-        size.addStretch()
+        size.addWidget(label("Export scale sets pixel dimensions. DPI sets print size."),1)
         form.addRow("Resolution",size)
         self.scale_box.setToolTip("Scale multiplies the pixel dimensions.")
         self.dpi.setToolTip("Resolution controls the printed size.")
@@ -87,6 +87,7 @@ class ExportPage:
                 line.addWidget(self.inline_build)
             line.addStretch()
             form.addRow(title,line)
+        self.formats["panels"].setToolTip("PNG saves individual panels including merges. TIFF saves one calibrated channel stack per selected image.")
         self.formats["all_png"].setToolTip("Include unselected sections.")
         self.formats["all_tiff"].setToolTip("Include unselected sections. Stacks contain display-adjusted RGB channels.")
         box.addWidget(self.export_form)
@@ -160,8 +161,12 @@ class ExportPage:
         self.inline_build.setEnabled(self.build_button.isEnabled())
         items = [f"{pixmap.width()*scale} × {pixmap.height()*scale} px   ·   "+", ".join(formats),
                  f"{len(self.result.selected)} of {len(self.result.images)} images selected"]
+        self.formats["panels"].setEnabled("PNG" in formats or "TIFF" in formats)
         if self.formats["panels"].isChecked():
-            items.append("Full-resolution PNG and TIFF panels")
+            if "PNG" in formats:
+                items.append("Full-resolution PNG panels")
+            if "TIFF" in formats:
+                items.append("One channel TIFF stack per selected image")
         if self.formats["records"].isChecked():
             items.append("Measurements, selection and methods" if self.grid_groups else
                          "Measurements, selection, group scores and methods")
@@ -206,6 +211,8 @@ class ExportPage:
             self.export_log.appendPlainText(str(failed))
             self.progress_bar.setFormat("Export cancelled" if isinstance(failed,InterruptedError) else "Export stopped")
         else:
+            # The final worker signal can arrive after the completion callback.
+            self.progress_bar.setValue(self.progress_bar.maximum())
             self.progress_bar.setFormat("Export complete")
 
     def export(self):

@@ -640,6 +640,44 @@ def test_layout_controls_change_figure(app, tmp_path):
         w.close()
 
 
+def test_individual_panel_formats(app,tmp_path):
+    import pandas as pd
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.steps[4].click()
+        ready(w)
+        w.resize(895,615)
+        assert w.dpi.minimum()==72
+        for fmt in ("tiff","png","svg"):
+            for key in ("tiff","png","svg"):
+                w.formats[key].setChecked(fmt==key)
+            folder = tmp_path/fmt
+            w.destination.setText(str(folder))
+            assert w.formats["panels"].isEnabled()==(fmt!="svg")
+            if fmt=="tiff":
+                assert "PNG" not in w.files.text()
+                w.steps[3].click()
+                ready(w)
+                w.steps[4].click()
+                ready(w)
+                assert "TIFF stack" in w.files.text()
+            w.inline_build.click()
+            ready(w)
+            assert w.output_path==folder, w.status.text()
+            paths = pd.read_csv(folder/"manifest.csv",keep_default_na=False)
+            assert all((folder/name).is_file() for name in paths.file if name)
+            assert len(list((folder/"panels").glob("*.tif")))==(2 if fmt=="tiff" else 0)
+            assert len(list((folder/"Supporting files"/"panels").glob("*.png")))==(6 if fmt=="png" else 0)
+            if fmt=="tiff":
+                assert (paths.file!="").sum()==4
+                assert (paths.loc[paths.column==3,"file"]=="").all()
+            elif fmt=="svg":
+                assert not paths.file.any()
+    finally:
+        w.close()
+
+
 def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
     from PySide6.QtTest import QTest
     import pandas as pd
@@ -712,6 +750,31 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert len(table)==12 and table.Chosen.sum()==4
         assert np.allclose(table.groupby("ChannelIndex").ZScore.std(),1)
         assert len(list((support/"panels").glob("*.png")))==6
+        assert len(list((folder/"panels").glob("*.tif")))==len(w.result.selected)
+        for row in (1,2):
+            stack_path = folder/"panels"/f"r{row:03}_channels.tif"
+            with tifffile.TiffFile(stack_path) as stack:
+                assert stack.imagej_metadata["channels"]==2
+                assert stack.imagej_metadata["hyperstack"]
+                assert stack.imagej_metadata["Labels"]==["Nuclei","Signal"]
+                assert stack.pages[0].tags["XResolution"].value==(20000,1)
+                for c, plane in enumerate(stack.asarray(),1):
+                    with Image.open(support/"panels"/f"r{row:03}_c{c:02}.png") as rendered:
+                        assert np.array_equal(plane,np.asarray(rendered))
+            if os.environ.get("FPB_IMAGEJ_JAR"):
+                import jpype
+                if not jpype.isJVMStarted():
+                    jpype.startJVM("-Djava.awt.headless=true",classpath=[os.environ["FPB_IMAGEJ_JAR"]])
+                opened = jpype.JClass("ij.IJ").openImage(str(stack_path))
+                assert opened is not None
+                try:
+                    assert list(opened.getDimensions())[2:]==[2,1,1]
+                    assert [str(opened.getStack().getSliceLabel(i)) for i in (1,2)]==["Nuclei","Signal"]
+                    cal = opened.getCalibration()
+                    assert str(cal.getUnit()) in ("um","µm")
+                    assert (cal.pixelWidth,cal.pixelHeight)==pytest.approx((.5,.5))
+                finally:
+                    opened.close()
         assert (support/"methods.txt").is_file()
         for box in w.formats.values():
             if box.isChecked():
