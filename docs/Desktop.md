@@ -105,6 +105,8 @@ In **Group rows**, choose **All in one row**. Select **Treated** and click **Mov
 
 In **Images and labels**, select a section and use **Move up** or **Move down** to reorder it within its group. Double-click its **Row label** to replace it. Long horizontal labels wrap at word boundaries when there is space beside the panel. Edit the whole label in one go. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
 
+Choose **Zoom → 200%** to inspect fine edges and labels. **2× preview** means the editor draws twice as many pixels in each direction. For example, the 702 × 550 figure above has a 1404 × 1100 preview. Layouts larger than four million pixels use a single-resolution preview to limit memory use. Set **Export scale** on the Export page to change the saved dimensions.
+
 **Cell size (px)** sets the width and height of each square in the figure. Rectangular images keep their proportions. Black space fills the unused part of each square. Scale bars use the width of the image itself. Rotating a panel keeps the surrounding rows in place.
 
 Hover over a panel to show four arrows. The top two rotate the image and the bottom two flip it. All channels and the merge turn together. To undo all turns for that image, choose **Reset** in **Choose images**.
