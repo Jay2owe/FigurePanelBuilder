@@ -46,7 +46,7 @@ def color_planes(originals, ranges, rgb, merged):
         yield Image.fromarray(total.astype("uint8"))
 
 
-def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None,
+def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None, panel_boxes=None,
             scale=1, panel_sink=None, include_svg=True, checkpoint=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
         if type(value) is not int or value < minimum:
@@ -149,6 +149,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 checkpoint()
             panel = original.resize((width*scale,height*scale), Image.Resampling.LANCZOS)
             x = row_width + j*(width+gap)
+            if panel_boxes is not None:
+                panel_boxes.append((name,(x,y,x+width,y+height)))
             canvas.paste(panel,(x*scale,y*scale))
             if preview is None and include_svg:
                 buf = BytesIO()

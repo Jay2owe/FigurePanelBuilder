@@ -70,6 +70,8 @@ The suggestion averages each subject's sections first. It ranks subjects by dist
 
 Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
 
+Hover over a panel to show four arrows. The top two rotate the image and the bottom two flip it. All channels and the merge turn together. To undo all turns for that image, choose **Reset** in **Choose images**.
+
 In **Scale bar**, choose a length from the menu or type a custom length in micrometres. Check the calibration before exporting.
 
 ### Adjust spacing
@@ -100,7 +102,7 @@ The demo uses 0.5 µm per pixel. For your own files check the microscope calibra
 
 ![Choose formats, scale, supporting files and whole-project outputs](desktop-export.png)
 
-Choose **Browse** and enter a new output folder. Select the formats you need, then **Build figure**. Use **Cancel export** to stop or **Open folder** after completion. Existing folders are protected. For just the data, choose **Save measurements only…**. The demo produces 12 measurement rows, two selected images and six panels with the merge enabled.
+Choose **Browse** and enter a new output folder. Select the formats you need, then **Build figure**. Use **Cancel export** to stop. The log lists the files written and counts the files in **All project images** separately. Choose **Open folder** to inspect them. Existing folders are protected. For just the data, choose **Save measurements only…**. The demo produces 12 measurement rows, two selected images and six panels with the merge enabled.
 
 **Export scale** multiplies the pixel dimensions. At 2× the figure has twice the width and height. **Resolution** sets the printed size at that pixel count. Neither changes the measured intensity values.
 

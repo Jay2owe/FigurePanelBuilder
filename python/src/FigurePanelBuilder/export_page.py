@@ -54,22 +54,26 @@ class ExportPage:
         form.setVerticalSpacing(8)
         form.setHorizontalSpacing(18)
         self.destination = W.QLineEdit()
+        self.destination.textChanged.connect(self.file_summary)
         self.destination.setPlaceholderText("New output folder")
         destination = row(self.destination,button("Browse",self.browse))
         destination.setSpacing(8)
         form.addRow("Output folder",destination)
         self.dpi = self.number(36,2400,300)
+        self.dpi.valueChanged.connect(self.file_summary)
         self.scale_box = combo(["1×","2×","3×","4×"])
         self.scale_box.currentIndexChanged.connect(self.file_summary)
         size = row(self.dpi,W.QLabel("dpi"),W.QLabel("Export scale"),self.scale_box)
         size.setSpacing(12)
         size.addStretch()
         form.addRow("Resolution",size)
-        form.addRow("",label("Scale changes pixel dimensions. Resolution controls printed size."))
+        self.scale_box.setToolTip("Scale multiplies the pixel dimensions.")
+        self.dpi.setToolTip("Resolution controls the printed size.")
+        self.inline_build = button("Build figure",self.export)
         self.formats = {}
         for title,choices in [
-            ("Formats",[("png","PNG"),("tiff","TIFF"),("svg","SVG"),("panels","Individual panels")]),
-            ("Also write",[("records","Quantification, manifest and methods")]),
+            ("Formats",[("png","PNG"),("tiff","TIFF"),("svg","SVG")]),
+            ("Also write",[("panels","Individual panels"),("records","Quantification, manifest and methods")]),
             ("Entire project",[("all_png","Full-resolution PNGs"),("all_tiff","Channel TIFF stacks")])]:
             line = W.QHBoxLayout()
             line.setSpacing(18)
@@ -79,9 +83,12 @@ class ExportPage:
                 field.toggled.connect(self.file_summary)
                 self.formats[key] = field
                 line.addWidget(field)
+            if title=="Also write":
+                line.addWidget(self.inline_build)
             line.addStretch()
             form.addRow(title,line)
-        form.addRow("",label("Entire project includes unselected sections. Stacks contain display-adjusted RGB channels."))
+        self.formats["all_png"].setToolTip("Include unselected sections.")
+        self.formats["all_tiff"].setToolTip("Include unselected sections. Stacks contain display-adjusted RGB channels.")
         box.addWidget(self.export_form)
         self.progress_bar = W.QProgressBar()
         self.progress_bar.setRange(0,1)
@@ -95,18 +102,46 @@ class ExportPage:
         self.export_progress.connect(self.report_progress)
         self.cancelling = None
         self.build_button = self.next
-        actions = row(self.cancel_export,self.open_output)
-        actions.addStretch()
-        actions.addWidget(self.measurements_only)
-        box.addLayout(actions)
-        box.addWidget(self.progress_bar)
         self.files = label("")
+        self.files.setWordWrap(False)
+        self.export_log = W.QPlainTextEdit()
+        self.export_log.setAccessibleName("Export log")
+        self.export_log.setReadOnly(True)
+        self.export_log.setMinimumSize(240,78)
+        self.export_log.setMaximumBlockCount(2000)
+        self.export_log.hide()
         self.proof = W.QLabel()
         self.proof.setAlignment(Qt.AlignCenter)
         self.proof.setMinimumSize(270,96)
         self.proof.installEventFilter(self)
         self.proof.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Ignored)
-        box.addLayout(row(self.files,self.proof),1)
+        report = W.QVBoxLayout()
+        report.addWidget(self.files)
+        report.addWidget(self.export_log,1)
+        report.addWidget(self.measurements_only,0,Qt.AlignLeft)
+        details = W.QHBoxLayout()
+        details.addLayout(report,1)
+        details.addWidget(self.proof,1)
+        box.addLayout(details,1)
+        self.progress_bar.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed)
+        controls = row(self.progress_bar,self.cancel_export,self.open_output)
+        controls.setStretch(0,1)
+        box.addLayout(controls)
+
+    def output_report(self,path):
+        try:
+            files = sorted(p.relative_to(path) for p in path.rglob("*") if p.is_file())
+        except OSError as exc:
+            self.export_log.setPlainText(f"Saved to {path}\nCould not list files. {exc}")
+            return
+        lines = [f"Wrote {len(files)} files to {path}"]
+        project = "All project images"
+        lines.extend(str(p) for p in files if p.parts[0]!=project)
+        count = sum(p.parts[0]==project for p in files)
+        if count:
+            lines.insert(1,f"{count} files in {project}")
+        self.export_log.setMaximumBlockCount(0)
+        self.export_log.setPlainText("\n".join(lines))
 
     def eventFilter(self, obj, event):
         from PySide6.QtCore import QEvent
@@ -122,6 +157,7 @@ class ExportPage:
         self.proof.setPixmap(pixmap.scaled(self.proof.size(),Qt.KeepAspectRatio,Qt.SmoothTransformation))
         formats = [f.upper() for f in ("png","tiff","svg") if self.formats[f].isChecked()]
         self.build_button.setEnabled(bool(formats) and not self.cancelling)
+        self.inline_build.setEnabled(self.build_button.isEnabled())
         items = [f"{pixmap.width()*scale} × {pixmap.height()*scale} px   ·   "+", ".join(formats),
                  f"{len(self.result.selected)} of {len(self.result.images)} images selected"]
         if self.formats["panels"].isChecked():
@@ -130,10 +166,17 @@ class ExportPage:
             items.append("Measurements, selection and methods" if self.grid_groups else
                          "Measurements, selection, group scores and methods")
         if any(self.formats[key].isChecked() for key in ("all_png","all_tiff")):
-            items.append(f"All {len(self.result.images)} included images")
+            items.append(f"All {len(self.result.images)} images, including unselected sections")
         self.formats["records"].setText("Manifest, selection and methods" if self.grid_groups else
                                         "Quantification, manifest and methods")
         self.files.setText("\n".join(items) if formats else "Choose at least one figure format.")
+        if not self.cancelling and self.sender() in (*self.formats.values(),self.scale_box,self.destination,self.dpi):
+            self.export_log.hide()
+            self.files.show()
+            self.open_output.setEnabled(False)
+            self.progress_bar.setValue(0)
+            self.progress_bar.setFormat("Ready")
+            self.status.setText("Check the figure and choose where to save it.")
 
     def stop_export(self):
         if self.cancelling:
@@ -142,19 +185,28 @@ class ExportPage:
             self.progress_bar.setFormat("Cancelling…")
 
     def report_progress(self,message,value,total):
+        if self.cancelling is None:
+            return
+        self.export_log.appendPlainText(message)
         self.progress_bar.setRange(0,total)
         self.progress_bar.setValue(value)
-        self.progress_bar.setFormat("%p%   "+message.replace("%","％"))
+        if not (self.cancelling and self.cancelling.is_set()):
+            self.progress_bar.setFormat("%p%   "+message.replace("%","％"))
 
-    def finish_export(self,failed=False):
+    def finish_export(self,failed=None):
         self.cancel_button.setEnabled(True)
         self.cancelling = None
         self.cancel_export.setEnabled(False)
         self.export_form.setEnabled(True)
         self.measurements_only.setEnabled(True)
-        self.build_button.setEnabled(True)
-        if failed:
-            self.progress_bar.setFormat("Export stopped")
+        self.file_summary()
+        if failed is not None:
+            self.export_log.show()
+            self.files.hide()
+            self.export_log.appendPlainText(str(failed))
+            self.progress_bar.setFormat("Export cancelled" if isinstance(failed,InterruptedError) else "Export stopped")
+        else:
+            self.progress_bar.setFormat("Export complete")
 
     def export(self):
         path = self.destination.text().strip()
@@ -169,7 +221,7 @@ class ExportPage:
             try:
                 self.begin_export(Path(path).expanduser())
             except Exception as exc:
-                self.finish_export(True)
+                self.finish_export(exc)
                 self.error(exc)
 
     def begin_export(self,path):
@@ -192,6 +244,10 @@ class ExportPage:
         self.export_form.setEnabled(False)
         self.build_button.setEnabled(False)
         self.measurements_only.setEnabled(False)
+        self.files.hide()
+        self.export_log.clear()
+        self.export_log.setMaximumBlockCount(2000)
+        self.export_log.show()
         self.report_progress("Preparing figure",0,1)
         work = partial(export_bundle,path,self.result,self.options,choices,calibration,
                        chart,self.cancelling,self.export_progress.emit)

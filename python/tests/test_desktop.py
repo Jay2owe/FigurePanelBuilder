@@ -49,9 +49,48 @@ def capture(w, page):
         w.resize(width,height)
         QApplication.processEvents()
         QApplication.processEvents()
+        if page==4:
+            assert not w.pages.widget(4).verticalScrollBar().maximum()
         name = Path(os.environ["FPB_CAPTURE"])/f"step{page+1}-{width}.png"
         assert w.grab().save(str(name))
     w.resize(1240,790)
+
+
+def test_layout_hover_turns_all_channels_and_exports(app,tmp_path):
+    from PySide6.QtCore import QPointF
+    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtTest import QTest
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        view = w.preview
+        name,(x,y,right,bottom) = view.panels[1]
+        original = w.result.images[name].copy()
+        center = view.mapFromScene(QPointF((x+right)/2,(y+bottom)/2))
+        QTest.mouseMove(view.viewport(),center)
+        QApplication.processEvents()
+        assert view.turns.isVisible() and view.hovered_name==name
+        tools = view.turns.findChildren(QPushButton)
+        assert len(tools)==4
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"layout-hover.png"))
+        QTest.mouseClick(tools[1],Qt.LeftButton)
+        ready(w)
+        assert np.array_equal(w.result.images[name],np.rot90(original,-1,axes=(-2,-1)))
+        assert not view.turns.isVisible()
+        w.steps[4].click()
+        ready(w)
+        assert not view.panels
+        w.destination.setText(str(tmp_path/"turned"))
+        w.inline_build.click()
+        ready(w)
+        settings = json.loads((tmp_path/"turned"/"settings.json").read_text())
+        assert settings["orientations"][name]=="rotate-right"
+        assert np.array_equal(Image.open(tmp_path/"turned"/"figure.png"),w.result.render(**w.options))
+    finally:
+        w.close()
 
 
 def test_layout_pointer_zoom_and_scale_menu(app):
@@ -449,18 +488,37 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         ready(w)
         folder = tmp_path/"bundle"
         w.destination.setText(str(folder))
-        QTest.mouseClick(w.next,Qt.LeftButton)
+        assert w.inline_build.isVisible()
+        QTest.mouseClick(w.inline_build,Qt.LeftButton)
+        assert w.export_log.isVisible() and not w.inline_build.isEnabled()
         assert w.cancel_export.isEnabled() and not w.cancel_button.isEnabled()
         QTest.mouseClick(w.cancel_export,Qt.LeftButton)
         ready(w)
         assert w.cancel_button.isEnabled()
         assert not folder.exists() and not list(tmp_path.iterdir())
         assert "cancelled" in w.status.text()
+        assert "cancelled" in w.export_log.toPlainText()
+        assert w.inline_build.isEnabled()
         QTest.mouseClick(w.next,Qt.LeftButton)
         ready(w)
         assert w.output_path==folder, w.status.text()
         assert w.progress_bar.value()==w.progress_bar.maximum()
         assert w.open_output.isEnabled() and not w.cancel_export.isEnabled()
+        log = w.export_log.toPlainText()
+        assert w.export_log.isVisible() and "figure.svg" in log and "cancelled" not in log
+        assert log.startswith(f"Wrote {sum(p.is_file() for p in folder.rglob('*'))} files")
+        assert "25 files in All project images" in log
+        assert w.export_log.isVisible()
+        if os.environ.get("FPB_CAPTURE"):
+            w.resize(895,615)
+            QApplication.processEvents()
+            assert not w.pages.widget(4).verticalScrollBar().maximum()
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"saved.png"))
+        w.destination.setText(str(tmp_path/"other"))
+        assert w.files.isVisible() and not w.export_log.isVisible()
+        for key in ("png","svg","tiff"):
+            w.formats[key].setChecked(False)
+        assert not w.next.isEnabled() and not w.inline_build.isEnabled()
         png = Image.open(folder/"figure.png")
         assert png.size==tuple(2*n for n in w.result.render(**w.options).size)
         assert png.info["dpi"][0]==pytest.approx(600,abs=.1)

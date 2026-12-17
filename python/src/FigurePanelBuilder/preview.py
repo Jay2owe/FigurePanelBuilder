@@ -63,7 +63,9 @@ class Browser:
             key = (list(result.selected), list(result.ranges.items()), args)
             if self.layout_key != key:
                 areas = []
-                image = compose(result, **args, preview=self.sample, areas=areas)[0]
+                boxes = []
+                image = compose(result, **args, preview=self.sample, areas=areas, panel_boxes=boxes)[0]
+                self.panels = boxes
                 self.layout_image, self.layout_areas, self.layout_key = image, areas, key
             areas = self.layout_areas
             image = self.layout_image.copy() if page == 3 else self.layout_image

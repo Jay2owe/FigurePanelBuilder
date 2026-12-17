@@ -5,7 +5,7 @@ from pathlib import Path
 from functools import partial
 from math import isfinite
 
-from PySide6.QtCore import Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -99,6 +99,38 @@ def cell(value, editable=True):
 
 class Preview(QGraphicsView):
     picked = Signal(str)
+    oriented = Signal(str,str)
+    panels = ()
+
+    def mouseMoveEvent(self,event):
+        super().mouseMoveEvent(event)
+        self.turns.hide()
+        if event.buttons() or not self.panels:
+            return
+        pos = self.mapToScene(event.position().toPoint())
+        for name,(x,y,right,bottom) in self.panels:
+            if x<=pos.x()<right and y<=pos.y()<bottom:
+                anchor = self.mapFromScene(QPointF(right,y))
+                self.hovered_name = name
+                self.turns.move(max(0,min(anchor.x()-51,self.viewport().width()-48)),
+                                max(0,min(anchor.y()+3,self.viewport().height()-48)))
+                self.turns.show()
+                self.turns.raise_()
+                break
+
+    def leaveEvent(self,event):
+        self.turns.hide()
+        super().leaveEvent(event)
+
+    def scrollContentsBy(self,dx,dy):
+        if hasattr(self,"turns"):
+            self.turns.hide()
+        super().scrollContentsBy(dx,dy)
+
+    def turn_panel(self,action):
+        self.turns.hide()
+        self.oriented.emit(self.hovered_name,action)
+
     areas = ()
 
     def mousePressEvent(self, event):
@@ -120,10 +152,26 @@ class Preview(QGraphicsView):
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setToolTip("Ctrl + mouse wheel to zoom around the pointer. Drag to pan.")
         self.factor = 0
+        from .chooser import orientation_icon
+        self.setMouseTracking(True)
+        self.turns = QWidget(self.viewport())
+        self.turns.setFixedSize(48,48)
+        self.turns.setObjectName("turns")
+        self.turns.setStyleSheet("#turns { background:white; } #turns QPushButton { padding:0; min-width:0; min-height:0; }")
+        self.turns.hide()
+        for i,action in enumerate(("rotate-left","rotate-right","flip-horizontal","flip-vertical")):
+            tool = button("",partial(self.turn_panel,action))
+            tool.setParent(self.turns)
+            tool.setIcon(orientation_icon(action))
+            tool.setToolTip(action.replace("-"," ").capitalize())
+            tool.setAccessibleName(tool.toolTip())
+            tool.setCursor(Qt.PointingHandCursor)
+            tool.setGeometry(3+22*(i%2),3+22*(i//2),20,20)
 
     def show_image(self, image):
         data = image.tobytes()
         qt = QImage(data, image.width, image.height, image.width*3, QImage.Format_RGB888)
+        self.turns.hide()
         self.scene().clear()
         panel = self.scene().addPixmap(QPixmap.fromImage(qt.copy()))
         panel.setTransformationMode(Qt.SmoothTransformation)
@@ -213,6 +261,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.preview = Preview()
         self.displayed_page = None
         self.preview.picked.connect(self.preview_clicked)
+        self.preview.oriented.connect(self.orient)
         self.view_title = label("", "heading")
         self.group_filter = combo(["All groups"])
         self.group_filter.setMaximumWidth(220)
@@ -522,6 +571,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.idle.stop()
         self.preview.scene().clear()
         self.preview.areas = ()
+        self.preview.panels = ()
+        self.preview.turns.hide()
         self.view_title.clear()
         self.summary.clear()
         self.load_failed = True
@@ -609,6 +660,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         else:
             self.length.setText("10")
         self.show_bar.setChecked(example or calibrated)
+        self.export_log.clear()
+        self.export_log.hide()
+        self.files.show()
         self.destination.clear()
         self.open_output.setEnabled(False)
         self.progress_bar.setValue(0)
@@ -909,6 +963,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def display(self, result, options, page, focus, channel, rendered):
         image, areas = rendered
         self.preview.areas = areas
+        self.preview.panels = self.browser.panels if page==3 else ()
         self.displayed_page = page
         self.view_title.setText([
             "Merged image" if len(result.ranges)>1 else "Source image",
@@ -951,9 +1006,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         elif result.settings.get("first_frame_only"):
             self.status.setText("Time series detected. Only the first time point is included.")
         elif page == 3:
-            self.status.setText("Click a row to select it. Ctrl + mouse wheel to zoom. Drag to pan.")
+            self.status.setText("Hover to rotate or flip. Click a row to select it. Ctrl + mouse wheel to zoom. Drag to pan.")
         elif page == 4:
-            self.status.setText("Check the figure and choose where to save it.")
+            self.status.setText("Export complete. Open folder to review the files." if self.open_output.isEnabled() and self.export_log.isVisible() else "Check the figure and choose where to save it.")
         else:
             self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open an image or folder to use your data.")
 
@@ -1011,7 +1066,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                     self.projection_warning = None
                 return
             if self.cancelling:
-                self.finish_export(True)
+                self.finish_export(e)
             if self.load_failed:
                 self.preview.scene().clear()
                 self.go(0)
@@ -1038,6 +1093,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.output_path = path.resolve()
         self.status.setText(f"Saved in {self.output_path}")
         self.finish_export()
+        self.output_report(self.output_path)
         self.open_output.setEnabled(True)
 
     def open_folder_result(self):
