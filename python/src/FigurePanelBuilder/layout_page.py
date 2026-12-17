@@ -1,7 +1,7 @@
 """Group placement, headings, annotations and per-source calibration."""
 from math import isfinite
 from PySide6 import QtWidgets as W
-from PySide6.QtCore import QSignalBlocker
+from PySide6.QtCore import QSignalBlocker, QItemSelectionModel, Qt
 
 CORNERS = ["Bottom right", "Bottom left", "Top left", "Top right"]
 
@@ -9,7 +9,7 @@ CORNERS = ["Bottom right", "Bottom left", "Top left", "Top right"]
 class LayoutPage:
     def build_layout(self):
         from .desktop import button, combo, row, table
-        box = self.page("Group rows", "")
+        box = self.page("", "")
         box.setSpacing(3)
         box.parentWidget().setStyleSheet(
             "QPushButton, QComboBox, QSpinBox, QLineEdit { padding: 2px 4px; }"
@@ -20,9 +20,26 @@ class LayoutPage:
         self.rows.horizontalHeader().setSectionResizeMode(3, W.QHeaderView.ResizeToContents)
         self.rows.itemChanged.connect(self.edit_row_label)
         self.rows.currentCellChanged.connect(self.pick_group)
-        box.addWidget(self.rows, 1)
-        box.addLayout(row(button("Move up", lambda:self.move_row(-1)),
-                          button("Move down", lambda:self.move_row(1)),
+        self.group_list = W.QListWidget()
+        self.group_list.setSelectionMode(W.QAbstractItemView.ExtendedSelection)
+        self.group_list.setAccessibleName("Group rows")
+        self.group_list.currentItemChanged.connect(self.focus_layout_group)
+        self.row_tabs = W.QTabWidget()
+        self.row_tabs.setSizePolicy(W.QSizePolicy.Expanding,W.QSizePolicy.Ignored)
+        self.row_tabs.setMinimumHeight(130)
+        self.row_tabs.addTab(self.group_list, "Group rows")
+        self.row_tabs.addTab(self.rows, "Images and labels")
+        box.addWidget(self.row_tabs,1)
+        self.row_hint = W.QLabel()
+        self.row_hint.setWordWrap(True)
+        def update_hint(index):
+            self.row_hint.setText("Use Row + or Row − to change assigned rows."
+                                  if index==0 else "Double-click a row label to edit it.")
+        self.row_tabs.currentChanged.connect(update_hint)
+        update_hint(0)
+        box.addWidget(self.row_hint)
+        box.addLayout(row(button("Move up", lambda:self.move_layout(-1)),
+                          button("Move down", lambda:self.move_layout(1)),
                           button("Row +", lambda:self.shift_group(1)),
                           button("Row −", lambda:self.shift_group(-1))))
         box.addLayout(row(button("All in one row", lambda:self.group_rows(True)),
@@ -33,7 +50,7 @@ class LayoutPage:
         self.group_name.currentTextChanged.connect(self.show_heading)
         self.heading_text.textEdited.connect(self.edit_heading)
         self.align.currentTextChanged.connect(self.edit_heading)
-        box.addLayout(row(W.QLabel("Group"), self.group_name, self.align))
+        box.addLayout(row(W.QLabel("Group"), self.group_name, W.QLabel("Alignment"), self.align))
         box.addLayout(row(W.QLabel("Text"), self.heading_text, button("Use original",self.reset_heading)))
         self.show_bar = W.QCheckBox("Scale bar")
         self.show_bar.toggled.connect(self.changed)
@@ -116,6 +133,8 @@ class LayoutPage:
     def reset_layout(self):
         self.free_positions, self.label_text = {}, {}
         self.headings, self.assignments, self.calibration = {}, {}, {}
+        self.group_list.clear()
+        self.row_tabs.setCurrentIndex(0)
         self.group_name.clear()
         self.width_px.setValue(220)
         self.gap.setValue(4)
@@ -143,8 +162,68 @@ class LayoutPage:
 
     def pick_group(self, i, *_):
         item = self.rows.item(i,2)
-        if item:
-            self.group_name.setCurrentText(item.text())
+        if item and not self.updating:
+            group = item.text()
+            self.group_name.setCurrentText(group)
+            with QSignalBlocker(self.group_list):
+                self.group_list.setCurrentRow(self.group_name.findText(group),QItemSelectionModel.ClearAndSelect)
+
+    def focus_layout_group(self, item, *_):
+        if item is None or self.updating:
+            return
+        group = item.data(Qt.UserRole)
+        self.group_name.setCurrentText(group)
+        with QSignalBlocker(self.rows):
+            for i in range(self.rows.rowCount()):
+                if self.rows.item(i,2).text()==group:
+                    self.rows.setCurrentCell(i,0)
+                    break
+        self.navigate()
+
+    def sync_group_list(self, groups):
+        selected = {item.data(Qt.UserRole) for item in self.group_list.selectedItems()}
+        current = self.group_list.currentItem()
+        group = current.data(Qt.UserRole) if current else None
+        if group not in groups:
+            group = groups[0] if groups else None
+            selected = {group}
+        rebuilt = [self.group_list.item(i).data(Qt.UserRole) for i in range(self.group_list.count())]!=groups
+        with QSignalBlocker(self.group_list):
+            if rebuilt:
+                self.group_list.clear()
+                for name in groups:
+                    item = W.QListWidgetItem(self.group_list)
+                    item.setData(Qt.UserRole,name)
+                if groups:
+                    self.group_list.setCurrentRow(groups.index(group))
+                for i,name in enumerate(groups):
+                    self.group_list.item(i).setSelected(name in selected)
+            for i,name in enumerate(groups):
+                self.group_list.item(i).setText(f"Row {self.assignments[name]}    {name}")
+        if group and self.row_tabs.currentIndex()==0 and (rebuilt or self.group_name.currentText()==group):
+            self.group_name.setCurrentText(group)
+            if self.rows.currentRow()>=0 and self.rows.item(self.rows.currentRow(),2).text()!=group:
+                with QSignalBlocker(self.rows):
+                    index = next(i for i in range(self.rows.rowCount()) if self.rows.item(i,2).text()==group)
+                    self.rows.setCurrentCell(index,0)
+
+    def move_layout(self, delta):
+        if self.row_tabs.currentIndex()==1:
+            return self.move_row(delta)
+        i = self.group_list.currentRow()
+        j = i+delta
+        if i<0 or not 0<=j<self.group_list.count():
+            return
+        groups = [self.group_list.item(k).data(Qt.UserRole) for k in range(self.group_list.count())]
+        groups[i],groups[j] = groups[j],groups[i]
+        # Move alternative sections with their group so changing picks keeps the layout.
+        rank = {group:k for k,group in enumerate(groups)}
+        by_name = self.layout_groups
+        members = [n for n in self.order if by_name.get(n) in rank]
+        names = iter(sorted(members,key=lambda n:rank[by_name[n]]))
+        self.order = [next(names) if by_name.get(n) in rank else n for n in self.order]
+        self.sync_group_list(groups)
+        self.changed()
 
     def show_heading(self, group):
         title, align = self.headings.get(group, (group, "Left"))
@@ -165,30 +244,37 @@ class LayoutPage:
             self.changed()
 
     def shift_group(self, delta):
-        group = self.group_name.currentText()
-        if group in self.assignments:
-            self.assignments[group] = max(1,self.assignments[group]+delta)
-            self.changed()
+        groups = ([item.data(Qt.UserRole) for item in self.group_list.selectedItems()]
+                  if self.row_tabs.currentIndex()==0 else [self.group_name.currentText()])
+        for group in groups:
+            if group in self.assignments:
+                self.assignments[group] = max(1,self.assignments[group]+delta)
+        self.changed()
 
     def group_rows(self, together):
-        self.assignments = {self.group_name.itemText(i): 1 if together else i+1
-                            for i in range(self.group_name.count())}
+        self.assignments = {self.group_list.item(i).data(Qt.UserRole): 1 if together else i+1
+                            for i in range(self.group_list.count())}
         self.changed()
 
     def arrangement(self, data, selected):
         from .desktop import cell
         mapping = data.set_index("image").group.to_dict()
+        self.layout_groups = {name:str(group) for name,group in mapping.items()}
         groups = list(dict.fromkeys(str(mapping[n]) for n in selected))
         if groups != [self.group_name.itemText(i) for i in range(self.group_name.count())]:
+            active = self.group_name.currentText()
             self.group_name.clear()
             self.group_name.addItems(groups)
-            self.pick_group(self.rows.currentRow())
+            if active in groups:
+                self.group_name.setCurrentText(active)
+            self.show_heading(self.group_name.currentText())
         for i, group in enumerate(groups):
             self.assignments.setdefault(group, i+1)
         for i,name in enumerate(selected):
             group = str(mapping[name])
             self.rows.setItem(i,2,cell(group,False))
             self.rows.setItem(i,3,cell(self.assignments[group],False))
+        self.sync_group_list(groups)
         design = {}
         for key, field in self.fields.items():
             if isinstance(field,W.QCheckBox):

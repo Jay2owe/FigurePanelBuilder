@@ -764,6 +764,75 @@ def test_wrapped_labels_keep_single_edit_target(app,tmp_path):
         w.close()
 
 
+def test_move_complete_groups(app,tmp_path):
+    from PySide6.QtWidgets import QPushButton
+    from PySide6.QtTest import QTest
+    w=fpb.launch()
+    def click(text):
+        b=next(b for b in w.pages.currentWidget().findChildren(QPushButton) if b.text()==text)
+        assert b.visibleRegion().contains(b.rect().center())
+        QTest.mouseClick(b,Qt.LeftButton)
+        ready(w)
+    try:
+        ready(w)
+        w.resize(895,615)
+        w.steps[2].click()
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        click("All in one row")
+        click("Move down")
+        assert w.result.selected==["Treated_S2","Control_S1"]
+        w.steps[2].click()
+        ready(w)
+        w.select_field("Control_S3")
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        assert w.result.selected==["Treated_S2","Control_S3"]
+        QTest.mouseClick(w.group_list.viewport(),Qt.LeftButton,
+                         pos=w.group_list.visualItemRect(w.group_list.item(0)).center())
+        click("Move down")
+        w.steps[2].click()
+        ready(w)
+        w.mode.setCurrentText("All images")
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        groups=w.group_list
+        QTest.mouseClick(groups.viewport(),Qt.LeftButton,pos=groups.visualItemRect(groups.item(0)).center())
+        assert groups.isVisible() and groups.count()==2 and w.rows.rowCount()==6
+        original=w.result.selected.copy()
+        click("All in one row")
+        click("Move down")
+        assert w.result.selected==original[3:]+original[:3]
+        assert groups.currentRow()==1 and w.group_name.currentText()=="Control"
+        assert w.preview.areas[0][0]=="Treated_S1"
+        assert [x.text() for x in groups.selectedItems()]==["Row 1    Control"]
+        first=groups.visualItemRect(groups.item(0)).center()
+        QTest.mouseClick(groups.viewport(),Qt.LeftButton,Qt.ControlModifier,first)
+        assert len(groups.selectedItems())==2,[item.text() for item in groups.selectedItems()]
+        click("Row +")
+        assert w.assignments=={"Control":2,"Treated":2}
+        click("Row −")
+        assert w.assignments=={"Control":1,"Treated":1}
+        click("One group per row")
+        assert w.assignments=={"Treated":1,"Control":2}
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"group-order.png"))
+        tabs=w.row_tabs.tabBar()
+        QTest.mouseClick(tabs,Qt.LeftButton,pos=tabs.tabRect(1).center())
+        assert w.rows.isVisible()
+        w.rows.setCurrentCell(1,0)
+        click("Move up")
+        assert w.result.selected[:2]==["Treated_S2","Treated_S1"]
+        w.rows.item(0,1).setText("Custom section")
+        ready(w)
+        assert w.row_label("Treated_S2")=="Custom section"
+    finally:
+        w.close()
+
+
 def test_layout_controls_change_figure(app, tmp_path):
     from PySide6.QtWidgets import QPushButton
     from PySide6.QtTest import QTest
