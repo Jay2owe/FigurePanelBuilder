@@ -190,6 +190,7 @@ def test_preview_follows_real_clicks(app):
         pixels()
         assert len(w.cards.names) == 3
         assert all(n.startswith("Treated") for n in w.cards.names)
+        assert w.visible_group.text()=="Treated"
         assert 'Control_S2' in w.result.selected
         assert len(w.plot.points)==12
         profile = w.grid.cellWidget(0,0)
@@ -853,6 +854,7 @@ def test_group_scroll_keyboard_and_channel_focus(app):
         QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
         ready(w)
         assert all(n.startswith("Treated") for n in w.cards.names)
+        assert w.visible_group.text()=="Treated"
         QTest.keyClick(w.grid,Qt.Key_Home)
         ready(w)
         assert "Treated_M1_S1" in w.result.selected
@@ -1196,6 +1198,12 @@ def test_four_channels_scroll_without_overlap(app):
             assert rail.histogram.geometry().bottom()<rail.sliders[0].geometry().top()
             assert rail.edits[0].geometry().bottom()<rail.height()
         assert w.rail_widget.height()>w.rail_widget.parentWidget().height()
+        w.pick_view.setCurrentIndex(4)
+        app.processEvents()
+        assert w.channel_scroll.verticalScrollBar().value()>0
+        assert w.rails[-1].title_button.isChecked()
+        assert w.visible_group.isVisible()
+        capture(w,2)
     finally:
         w.close()
 

@@ -420,7 +420,21 @@ class ChoicePage:
         self.rail_box.setContentsMargins(3,4,3,4)
         self.rail_box.setSizeConstraint(W.QLayout.SetMinimumSize)
         scroll.setWidget(self.rail_widget)
-        horizontal.addWidget(scroll)
+        self.channel_scroll = scroll
+        sidebar = W.QWidget()
+        left = W.QVBoxLayout(sidebar)
+        left.setContentsMargins(0,0,0,0)
+        left.setSpacing(2)
+        self.visible_group = W.QLabel()
+        self.visible_group.setTextFormat(Qt.PlainText)
+        self.visible_group.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Preferred)
+        self.visible_group.setStyleSheet("font-weight: 600; color: #00696c;")
+        left.addWidget(self.visible_group)
+        shared = W.QLabel("Channels · all groups")
+        shared.setToolTip("The same intensity limits apply to every group. Select a channel to compare the current picks.")
+        left.addWidget(shared)
+        left.addWidget(scroll,1)
+        horizontal.addWidget(sidebar)
         work = W.QWidget()
         centre = W.QVBoxLayout(work)
         centre.setContentsMargins(6,0,0,0)
@@ -461,6 +475,7 @@ class ChoicePage:
         self.pick_view = combo(["Merge"])
         right.addLayout(row(W.QLabel("Current picks"),self.pick_view))
         self.pick_view.currentIndexChanged.connect(self.show_picks)
+        self.pick_view.currentIndexChanged.connect(self.reveal_channel)
         self.current_picks = Picks()
         self.current_picks.setViewMode(W.QListView.IconMode)
         self.current_picks.setResizeMode(W.QListView.Adjust)
@@ -558,6 +573,10 @@ class ChoicePage:
             self.pick_view.setCurrentIndex(self.channel_indexes.index(source_index)+1)
             self.mark_channel()
 
+    def reveal_channel(self, index):
+        if index > 0 and index <= len(getattr(self,"rails",[])):
+            self.channel_scroll.ensureWidgetVisible(self.rails[index-1],0,2)
+
     def mark_channel(self):
         for j,rail in enumerate(getattr(self,"rails",[]),1):
             rail.title_button.setChecked(j==self.pick_view.currentIndex())
@@ -603,7 +622,6 @@ class ChoicePage:
                 if item.widget():
                     item.widget().deleteLater()
             self.rails = []
-            self.rail_box.addWidget(W.QLabel("CHANNELS"))
             for j, title in enumerate(result.ranges):
                 rail = Rail(self,self.channel_indexes[j],title,options['colors'][j],cards.histograms[j])
                 self.rail_box.addWidget(rail)
@@ -631,6 +649,8 @@ class ChoicePage:
         switched = self.shown_group != group
         pos = self.group_scroll.get(group) if switched else grid.verticalScrollBar().value()
         self.shown_group = group
+        self.visible_group.setText(str(group))
+        self.visible_group.setToolTip(f"{group} · {len(self.cards.names)} images")
         current = grid.currentRow()
         titles = list(self.result.ranges)
         if self.options['merge'] and len(titles)>1:
