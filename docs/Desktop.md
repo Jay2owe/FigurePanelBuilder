@@ -149,6 +149,8 @@ In **Layout**, choose **Calibration…**. Each row represents a selected image. 
 
 To keep a panel without a bar, tick **Omit scale bars on images without calibration or where the bar does not fit** and choose **Apply**. This choice covers all selected images, including later changes to the selection. Leave it unticked to require every bar. A Python project saves the choice.
 
+When you open a Fiji project, **Scale bar** follows the setting saved in Fiji. If it is on, calibrated panels keep their bars. **Export** lists each image where a bar is missing and explains why. To require a bar on every panel, clear **Omit scale bars** in **Layout → Calibration** and save as a Python project.
+
 In **Export**, check **Scale bars omitted** for the source names and reasons. The figure keeps the other bars. The export log and `settings.json` list omissions. With **Quantification, manifest and methods** enabled, `manifest.csv` records the bar status for each panel and `Supporting files/methods.txt` lists the affected sources.
 
 1. To use each file’s **Embedded** calibration, clear **Pixel size** in Layout and leave both cells in the row blank.

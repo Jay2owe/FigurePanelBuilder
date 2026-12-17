@@ -2157,6 +2157,54 @@ public class Resave {
     return target
 
 
+def test_fiji_partial_calibration_roundtrip(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from xml.etree import ElementTree
+    folder=tmp_path/"images"
+    folder.mkdir()
+    for name in ("Control_S1.tif","Drug_S1.tif"):
+        tifffile.imwrite(folder/name,np.arange(10000,dtype=np.uint16).reshape(100,100))
+    project=tmp_path/"mixed.fpb.xml"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),"Fiji project (*.fpb.xml)"))
+    w=fpb.launch(folder)
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        first,second=w.result.selected
+        w.calibration[first]=(.5,.5)
+        w.allow_partial_bars=True
+        w.show_bar.setChecked(True)
+        w.length.setText("10")
+        w.changed()
+        ready(w)
+        assert w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+        if os.getenv("FPB_PLUGIN"):
+            project=java_resave(project)
+        monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+        w=open_another(w)
+        w.steps[4].click()
+        ready(w)
+        assert w.show_bar.isChecked() and w.allow_partial_bars,w.status.text()
+        assert w.pages.currentIndex()==4 and w.result is not None,w.status.text()
+        assert w.bar_warning.isVisible() and second in w.bar_warning.toPlainText()
+        assert first not in w.bar_warning.toPlainText()
+        if os.environ.get("FPB_CAPTURE"):
+            w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"fiji-mixed.png"))
+        out=tmp_path/"mixed"
+        w.destination.setText(str(out))
+        w.build_button.click()
+        ready(w)
+        assert w.open_output.isEnabled(),w.status.text()
+        assert sum(n.text=="10 um" for n in ElementTree.parse(out/"figure.svg").iter())==1
+        assert json.loads((out/"settings.json").read_text("utf8"))["omitted_bars"]=={second:"Missing pixel size"}
+    finally:
+        w.close()
+
+
 def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     from FigurePanelBuilder.projects import load_project_file,read_project
@@ -2174,6 +2222,7 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         assert list(w.result.ranges)==["Marker","Nuclei"]
         assert w.result.ranges["Marker"]==(5,7900)
         assert w.dpi.value()==450 and w.width_px.value()==317
+        assert not w.show_bar.isChecked()
         assert "Control_S3.tif" in w.result.selected
         assert w.orientations["Control_S3.tif"]=="rotate-right"
         assert w.headings["Control"][0]=="Vehicle"

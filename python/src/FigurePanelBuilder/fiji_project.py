@@ -178,12 +178,9 @@ def apply_fiji(state,result,root):
     output = props.get("export.folder","")
     scale = int(props.get("export.scale",str(panel.get("scale",1))).rstrip("x"))
     length = panel.get("length",100.)
-    sizes = {**result.settings["embedded_pixel_sizes_um"],**calibration}
-    # An unselected section need not have calibration. For groups without a
-    # saved pick the chooser will suggest a section when the project opens.
-    required = [n for n in names if metadata[n][3] and
-                overrides.get(metadata[n][0],n)==n]
-    enabled = panel.get("bar",False) and bool(required) and all(n in sizes for n in required)
+    # Fiji stores the requested bar separately from each image's ability to draw it.
+    enabled = panel.get("bar",False)
+    design["allow_partial_bars"] = True
     columns = panel.get("columns",[])
     state.update(mode=0 if quick else 1,manual=[],overrides=overrides,orientations=orientations,order=order,
                  captions=captions,calibration=calibration,pixel="",length=format_length(length),formats=formats,
