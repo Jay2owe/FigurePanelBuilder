@@ -128,9 +128,30 @@ def exercise():
     W.QFileDialog.getOpenFileName=lambda *args:(str(project),"")
     original=fpb.launch()
     ready(original)
-    def click(button):
-        QTest.mouseClick(button,Q.Qt.LeftButton)
-        QTest.qWait(100)
+    def click(button,point=None):
+        window=button.window()
+        pos=button.mapTo(window,point if point is not None else button.rect().center())
+        hit=window.childAt(pos)
+        assert hit is button or button.isAncestorOf(hit),(button,hit,pos)
+        ratio=window.devicePixelRatioF()
+        packed=win32api.MAKELONG(round(pos.x()*ratio),round(pos.y()*ratio))
+        handle=int(window.winId())
+        # Wait for the intended control to receive the posted input. A fixed
+        # delay can expire while Windows is still servicing another paint.
+        from PySide6.QtTest import QSignalSpy
+        tab=isinstance(button,W.QTabBar)
+        spy=QSignalSpy(button.tabBarClicked if tab else button.clicked)
+        target=button.tabAt(point) if tab else button.text()
+        win32gui.PostMessage(handle,win32con.WM_LBUTTONDOWN,win32con.MK_LBUTTON,packed)
+        win32gui.PostMessage(handle,win32con.WM_LBUTTONUP,0,packed)
+        for _ in range(100):
+            QTest.qWait(20)
+            if spy.count():
+                break
+        assert spy.count()==1,(target,hit,button.isEnabled(),window.windowTitle())
+        if tab:
+            assert spy.at(0)==[target] and button.currentIndex()==target,(target,spy.at(0),button.currentIndex())
+        QTest.qWait(50)
     import tifffile
     folder=project.parent/"Practice fields"
     folder.mkdir()
@@ -140,11 +161,74 @@ def exercise():
     click(next(b for b in original.findChildren(W.QPushButton) if b.text()=="Browse" and b.isVisible()))
     ready(original)
     assert original.source==folder and len(original.base.images)==6,original.status.text()
-    left=[]
-    for index in (0,1,2,3,4,3):
+    class Paints(Q.QObject):
+        def eventFilter(self,obj,event):
+            if event.type()==Q.QEvent.Paint:
+                painted.add(obj)
+            return False
+    painted=set()
+    observer=Paints(original)
+    surfaces=[original.meta.viewport(),original.channels.viewport(),original.grid.viewport(),
+              original.preview.viewport(),original.proof]
+    for surface in surfaces:
+        surface.installEventFilter(observer)
+    click(original.inspect)
+    assert original.inspect.isChecked()
+    shots=[]
+    for index in (1,0,1,0):
+        painted.clear()
         click(original.steps[index])
         ready(original)
-        assert original.pages.currentIndex()==index,original.status.text()
+        QTest.qWait(50)
+        assert original.pages.currentIndex()==original.displayed_page==index
+        assert original.preview.viewport() in painted and surfaces[index] in painted
+        assert original.pages.isVisible() and original.preview.isVisible()
+        assert original.split.indexOf(original.pages)==0
+        assert original.split.indexOf(original.inspector)==1
+        assert len(original.preview.areas)==(6 if index else 0)
+        shots.append(original.preview.scene().items()[0].pixmap().toImage())
+        assert original.grab().save(str(out/f"native-inspect-{index+1}.png"))
+    assert shots[0]!=shots[1] and shots[:2]==shots[2:]
+    click(original.inspect)
+    assert not original.inspect.isChecked()
+    left=[]
+    click(original.steps[1])
+    ready(original)
+    for index in (0,1,2,3,4,3):
+        painted.clear()
+        click(original.steps[index])
+        ready(original)
+        QTest.qWait(50)
+        assert original.pages.currentIndex()==original.displayed_page==index,original.status.text()
+        assert [s.isChecked() for s in original.steps]==[i==index for i in range(5)]
+        assert [s.isVisible() for s in surfaces]==[i==index for i in range(5)]
+        # Grabbing a widget can force a paint. Require a real paint first.
+        assert surfaces[index] in painted,("Page did not repaint",index)
+        if index==2:
+            before=list(original.cards.names)
+            painted.clear()
+            click(original.tabs,original.tabs.tabRect(1).center())
+            ready(original)
+            assert original.visible_group.text()==original.tabs.tabText(1)
+            assert original.grid.viewport() in painted
+            assert len(original.cards.names)==3 and set(before).isdisjoint(original.cards.names)
+            assert original.grab().save(str(out/"native-second-group.png"))
+        if index==3:
+            tabs=original.row_tabs.tabBar()
+            full=original.size()
+            for size in (full,Q.QSize(895,615),full):
+                original.resize(size)
+                QTest.qWait(60)
+                click(tabs,tabs.tabRect(1).center())
+                assert original.rows.isVisible() and not original.group_list.isVisible()
+                assert original.rows.rowCount()==2
+                if size.width()==895:
+                    assert original.grab().save(str(out/"native-layout-rows.png"))
+                click(tabs,tabs.tabRect(0).center())
+                assert not original.rows.isVisible() and original.group_list.isVisible(),(
+                    tabs.currentIndex(),original.row_tabs.currentIndex(),original.row_tabs.currentWidget())
+        if index==4:
+            assert not original.proof.pixmap().isNull()
         # Layout puts the preview beside the stacked pages. Capture the
         # entire splitter so the same area is compared on all five steps.
         assert original.preview.isVisible()==(index==3)
@@ -154,6 +238,8 @@ def exercise():
     assert len({(image.width(),image.height()) for image in left})==1
     assert all(a!=b for i,a in enumerate(left[:5]) for b in left[:i])
     assert original.result is not None and original.layout_image is not None
+    for surface in surfaces:
+        surface.removeEventFilter(observer)
     click(original.save_project_button)
     ready(original)
     original.rows.item(0,1).setText("Unsaved")
@@ -193,7 +279,12 @@ def exercise():
     assert other.isVisible() and original.isVisible()
     close_native(other,W.QMessageBox.Close)
     assert _windows=={original}
-    print("After closing",original.isActiveWindow())
+    for delay in range(21):
+        if original.isActiveWindow():
+            break
+        QTest.qWait(50)
+    print("After closing",original.isActiveWindow(),"extra wait",delay*50,"active",app.activeWindow(),
+          "foreground",win32gui.GetForegroundWindow(),"original",int(original.winId()))
     assert original.isActiveWindow()
     click(original.steps[4])
     ready(original)
