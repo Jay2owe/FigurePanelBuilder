@@ -167,6 +167,16 @@ Choose **Save project…** and give the project a new name. Use a Python project
 
 **Open project…** accepts Python `.fpb.json` and [Fiji](FIJI.md) `.fpb.xml` projects. Keep the source folder together with its original filenames. Save your edits under a new name. Choose **Fiji project** in the save dialog to continue in Fiji. Use original files, automatic axes, **One per group** or **Quick grid**, a Fiji palette and either maximum projection or the first slice. For manual selections, custom colours or in-memory data choose **FigurePanelBuilder project** to retain the Python settings.
 
+### Reconnect a project to its original images
+
+If the original folder still exists but its contents have changed, choose **Locate original images…** beside the error. Select the original folder or a matching copy with the same filenames and subfolders. For a project made from one image, select the image when prompted.
+
+![The original image differs from the saved project. Locate original images appears beside the error.](desktop-locate-images.png)
+
+If the project uses an external measurement table, choose **Locate original CSV…** and select the unchanged table. You can cancel either picker and continue working in the current project. FigurePanelBuilder switches projects only after the source checks pass.
+
+Check the chosen sections and scale bars in **Layout**. Only the selected images need calibration for a scale bar. Save a new project to remember the new file locations. The old project keeps its original paths.
+
 ## Linux desktop requirements
 
 Use a graphical desktop session. If a minimal Debian or Ubuntu installation reports a missing `libEGL.so.1` or Qt platform plugin, install the desktop libraries and reopen the app.
