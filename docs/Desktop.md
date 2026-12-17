@@ -85,7 +85,7 @@ In **Scale bar**, choose a length from the menu or type a custom length in micro
 
 ![Click a heading, channel or row label in the external label editor](desktop-labels.png)
 
-Choose **External labels…**, click a label in the preview and edit **Text**. Drag a channel or row label to change its distance from the image. Drag the yellow handle to resize it. You can rotate the column and row text independently. Changing a display label leaves the measurement column names intact.
+Choose **External labels…**, click a label in the preview and edit **Text**. **Use original** restores the subject and section for a row. The **Source** column keeps the image name. Use the separate **Show** boxes to hide group titles, column labels or row labels. Drag a channel or row label to change its distance from the image. Drag the yellow handle to resize it. You can rotate the column and row text independently. Changing a display label leaves the measurement column names intact.
 
 ### Add annotations and scale bars
 
