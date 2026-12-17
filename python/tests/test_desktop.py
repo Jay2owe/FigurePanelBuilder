@@ -414,6 +414,12 @@ def test_failed_open_disables_export(app,tmp_path):
     w.export()
     ready(w)
     assert not (tmp_path/"bad").exists()
+    assert w.reload_button.text()=="Retry" and w.folder.text()==str(tmp_path)
+    tifffile.imwrite(tmp_path/"Repaired_S1.tif",np.arange(256,dtype=np.uint16).reshape(16,16))
+    w.reload_button.click()
+    ready(w)
+    assert w.reload_button.text()=="Reload" and w.meta.rowCount()==1
+    assert w.result is not None and w.next.isEnabled()
     w.load(None)
     ready(w)
     assert w.result.selected==["Control_S1","Treated_S2"]

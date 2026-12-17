@@ -109,7 +109,8 @@ class MetadataPage:
         self.projection = combo([])
         sources.addWidget(W.QLabel("Axes"))
         sources.addWidget(self.axes)
-        sources.addWidget(button("Reload", self.reload))
+        self.reload_button = button("Reload", self.reload)
+        sources.addWidget(self.reload_button)
         box.addLayout(sources)
         self.separator = combo(["_", "-", ".", "space"])
         self.separator.currentIndexChanged.connect(self.resplit)
@@ -187,7 +188,8 @@ class MetadataPage:
                 self.status.setStyleSheet("")
                 self.status.setText("Choose a set of images above the table to continue.")
             else:
-                self.error("Could not open images. No channel data found. Choose a folder with original images.")
+                self.reload_button.setText("Retry")
+                self.error("Could not open images. No channel data found. Restore images and choose Retry or browse to another folder.")
             return
         self.load(source,reload,report)
 

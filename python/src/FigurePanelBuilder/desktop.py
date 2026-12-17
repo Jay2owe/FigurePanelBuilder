@@ -512,6 +512,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def reload(self):
         if self.job:
             return
+        if self.load_failed and self.folder.text().strip():
+            self.load_typed_folder()
+            return
         self.load(self.source, reload=True)
 
     def warm_next(self):
@@ -568,6 +571,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.export_request = None
         self.result = None
         self.source = source
+        self.folder.setText(str(source) if isinstance(source,(str,Path)) else "")
+        self.reload_button.setText("Reload")
         self.idle.stop()
         self.preview.scene().clear()
         self.preview.areas = ()
@@ -1071,7 +1076,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 self.preview.scene().clear()
                 self.go(0)
                 self.clear_inputs()
-                self.error(f"Could not open images. {e} Choose another file or Use demo.")
+                self.reload_button.setText("Retry")
+                self.error(f"Could not open images. {e} Choose Retry, Browse or Use demo.")
             else:
                 self.error(e)
 

@@ -18,6 +18,7 @@ The editor opens with two groups of three synthetic images. **Use demo** reloads
 ![The Images screen shows which files are included and their group, subject and section](desktop-images.png)
 
 - Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. If the folder includes different channel counts, choose a matching set above the table. Check that its channels are in the same order. When original files are present, the app leaves out flattened colour copies by default. Hover over the notice to see which files were skipped. Separate series in one TIFF appear as separate entries.
+- If a file cannot be read, correct the path or restore the file, then choose **Retry**. **Browse** lets you choose another folder.
 - Tick **Inspect images** and select a row to view its merged channels. Clear the checkbox to return to the full table.
 - **Group** identifies the condition. Give several sections from one individual the same **Subject**. Use **Section** to distinguish them. Double-click a cell to correct it. To change several rows, select them and use **Bulk edit**.
 - For names such as `Control_S1_02.tif`, split on `_` and assign **Group**, **Subject**, **Section** in order. **Subfolder** uses the enclosing folder as the group. For irregular names use **Advanced…** or **Import CSV**.
