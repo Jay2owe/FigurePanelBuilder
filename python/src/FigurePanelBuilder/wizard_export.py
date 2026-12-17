@@ -16,7 +16,7 @@ from .layout import compose, color_planes
 def quantification(result):
     """Section observations and pooled channel z scores, as in the chooser."""
     data = result.measurements
-    if result.settings.get("embedded_measurement"):
+    if "guiding_value" in data:
         data = data.drop_duplicates("image").assign(channel_index=1,channel=result.settings["guiding_statistic"])
     value = "guiding_value" if "guiding_value" in data else "brightest_mean"
     table = data[["channel_index","channel","group","subject","section","image",value]].copy()

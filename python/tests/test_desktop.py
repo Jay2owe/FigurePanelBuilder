@@ -645,6 +645,65 @@ def test_metadata_version_rules(tmp_path):
     assert read_labels(path,["a"])==[("Control","'001","=B",True)]
 
 
+def test_versioned_statistic_and_paths(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    from PySide6.QtTest import QTest
+    from FigurePanelBuilder.channel_page import read_statistic
+    from FigurePanelBuilder.metadata_page import read_labels
+    path=tmp_path/"labels.csv"
+    names=["a/S1.tif","b/S1.tif","b/S2.tif"]
+    header="File,Group,Subject,Section,FPBMetadataVersion,Use,Count\n"
+    text=header+"'a\\S1.tif,'G,'001,,3,1,1\n'b/S1.tif,'G,'002,,3,1,18\n'S2.tif,'G,'003,,3,1,19\n"
+    path.write_text(text,encoding="utf8")
+    assert read_labels(path,names)[0]==("G","001","",True)
+    assert read_statistic(path,"Count",names)==dict(zip(names,[1,18,19]))
+    folder=tmp_path/"Practice sections"
+    for name,planes in zip(names,fpb.demo().values()):
+        (folder/name).parent.mkdir(parents=True,exist_ok=True)
+        tifffile.imwrite(folder/name,planes,metadata={"axes":"CYX"},photometric="minisblack")
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(path),""))
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.recursive.setChecked(True)
+        w.load(folder)
+        ready(w)
+        w.import_metadata()
+        ready(w)
+        w.steps[1].click()
+        ready(w)
+        w.stat_source.setCurrentIndex(1)
+        QTest.mouseClick(w.stat_load,Qt.LeftButton)
+        ready(w)
+        assert w.stat_column.count()==1 and w.stat_column.currentText()=="Count"
+        QTest.mouseClick(w.steps[2],Qt.LeftButton)
+        ready(w)
+        assert w.result.selected==["b/S1.tif"],w.status.text()
+        assert w.result.measurements.guiding_value.tolist()==[1,1,18,18,19,19]
+        assert list(w.plot.scores)==["Count"] and len(w.plot.points)==3
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"csv-guide.png"))
+        w.steps[4].click()
+        ready(w)
+        folder=tmp_path/"guided"
+        w.destination.setText(str(folder))
+        QTest.mouseClick(w.next,Qt.LeftButton)
+        ready(w)
+        import pandas as pd
+        table=pd.read_csv(folder/"Supporting files"/"group_quantification.csv")
+        assert table.ChannelName.tolist()==["Count"]*3
+        assert table.SectionValue.tolist()==[1,18,19]
+        assert table.GroupN.tolist()==[3,3,3]
+    finally:
+        w.close()
+    path.write_text(text.replace("a\\S1","S1"))
+    for load in (lambda:read_statistic(path,"Count",names),lambda:read_labels(path,names)):
+        with pytest.raises(ValueError,match="ambiguous"):
+            load()
+    path.write_text(text.replace("19\n","bad\n"))
+    assert read_statistic(path,"Count",names[:2],sources=names)==dict(zip(names[:2],[1,18]))
+
+
 def test_grouped_metadata_and_channels(app,tmp_path):
     for i, group in enumerate(["left","right"]):
         folder = tmp_path/group

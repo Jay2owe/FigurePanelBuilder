@@ -901,6 +901,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.shortlists = {}
         rank_fields = self.flash_export and self.ranking.currentIndex()==1
         if not self.grid_groups and not unguided:
+            if "guiding_value" in guidance:
+                guidance = guidance.drop_duplicates("image").assign(channel=self.stat_column.currentText())
             self.shortlists = {}
             for group, rows in guidance.groupby("group",sort=False):
                 if rank_fields:

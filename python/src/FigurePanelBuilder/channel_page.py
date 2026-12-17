@@ -9,21 +9,32 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor
 
 from .preview import Browser
+from .metadata_csv import name_lookup, restore
 
 COLOURS = {"Blue": "#0000ff", "Magenta": "#ff00ff", "Green": "#00ff00",
            "Cyan": "#00ffff", "Yellow": "#ffff00", "Grey": "#ffffff", "Red": "#ff0000"}
 
 
-def read_statistic(path, column, images):
+def read_statistic(path, column, images, *, sources=None):
+    required = set(images)
+    lookup = name_lookup(required if sources is None else sources)
     with Path(path).open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
-        fields = reader.fieldnames or []
+        fields = [s.strip() for s in reader.fieldnames or []]
+        if len(set(fields))!=len(fields):
+            raise ValueError("Use unique column names in the statistic CSV.")
+        reader.fieldnames = fields
         file_key = next((k for k in ("File","Filename","image") if k in fields), None)
         if not file_key or column not in fields or column == file_key:
             raise ValueError("Choose a numeric column and include File or Filename in the CSV.")
         values = {}
         for row in reader:
-            key = (row[file_key] or "").strip()
+            raw = restore((row[file_key] or "").strip(),(row.get("FPBMetadataVersion") or "").strip())
+            key = lookup.get(raw.replace("\\","/"))
+            if key is None:
+                raise ValueError(f"Unknown or ambiguous statistic file: {raw}. Include its subfolder and extension.")
+            if key not in required:
+                continue
             if key in values:
                 raise ValueError(f"Repeated file in statistic CSV: {key}")
             try:
@@ -33,7 +44,7 @@ def read_statistic(path, column, images):
             except (ValueError, TypeError):
                 raise ValueError(f"Expected a finite number for {key} in {column}.") from None
             values[key] = v
-        missing = set(images) - set(values)
+        missing = required - set(values)
         if missing:
             raise ValueError(f"Missing statistic for {sorted(missing)[0]}.")
         return values
@@ -192,7 +203,11 @@ class ChannelPage:
             with Path(path).open(encoding="utf-8-sig",newline="") as f:
                 fields = next(csv.reader(f),[])
             self.stat_column.clear()
-            self.stat_column.addItems([s for s in fields if s not in ("Filename","File","image")])
+            fields = [s.strip() for s in fields]
+            omit = {"Filename","File","image","FPBMetadataVersion"}
+            if "FPBMetadataVersion" in fields:
+                omit.update(("Group","Subject","Section","Use"))
+            self.stat_column.addItems([s for s in fields if s and s not in omit])
             self.stat_file.setText(path)
         except (OSError, csv.Error, UnicodeError) as e:
             self.error(e)
@@ -355,6 +370,6 @@ class ChannelPage:
         column = self.stat_column.currentText().strip()
         if not path or not column:
             raise ValueError("Choose your statistic CSV and numeric column in Channels.")
-        values = read_statistic(path, column, data.image.unique())
+        values = read_statistic(path, column, data.image.unique(),sources=self.base.images)
         data["guiding_value"] = data.image.map(values)
         return data.assign(brightest_mean=data.guiding_value)

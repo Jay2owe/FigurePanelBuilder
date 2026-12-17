@@ -53,7 +53,7 @@ Tick **Inspect images** and click a channel name to see that channel across the 
 
 For depth stacks, **Maximum projection** keeps the brightest pixel at each position. **Mean** averages the slices, **Sum** adds them and **First slice** uses only the first plane. Choosing a projection recalculates measurements and display limits automatically. Your channel names, colours and order stay in place.
 
-**Guiding statistic** controls the suggested selection. The default averages the brightest 1% of pixels per image and channel. To use your own values, select **Numeric CSV column**, choose a file with a `File`, `Filename` or `image` column matching the source names, and choose a numeric column. Supply one value per included image. The same imported value guides each channel.
+**Guiding statistic** controls the suggested selection. The default averages the brightest 1% of pixels per image and channel. To use your own values, select **Numeric CSV column**, choose a file with a `File`, `Filename` or `image` column matching the source names, and choose a numeric column. Supply one value per included image. The comparison chart and group table show the imported value once per image, even when the image has several channels. The original channel measurements remain available. If two files share a name, include their subfolders, for example `left/S1.tif` and `right/S1.tif`.
 
 ### Choose by a PyFLASH measurement
 

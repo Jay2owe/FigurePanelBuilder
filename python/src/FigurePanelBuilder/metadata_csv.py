@@ -6,6 +6,20 @@ from unicodedata import category
 COLUMNS = ("File","Group","Subject","Section")
 
 
+def name_lookup(names):
+    """Index relative paths and unambiguous short names, preserving source spelling."""
+    paths = {}
+    short = {}
+    for name in names:
+        key = name.replace("\\","/")
+        if key in paths:
+            raise ValueError(f"Ambiguous image path: {key}")
+        paths[key] = name
+        base = key.rsplit("/",1)[-1]
+        short[base] = None if base in short else name
+    return {**{k:v for k,v in short.items() if v is not None},**paths}
+
+
 def restore(value,version):
     """Remove only the protection added by the corresponding Fiji writer."""
     if not value.startswith("'"):

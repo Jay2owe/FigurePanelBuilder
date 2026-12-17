@@ -8,7 +8,7 @@ from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QColor
 
 from .sources import SUFFIXES
-from .metadata_csv import restore, write_labels, use_image
+from .metadata_csv import restore, write_labels, use_image, name_lookup
 
 FIELDS = ("Group", "Subject", "Section")
 
@@ -53,6 +53,7 @@ def parse_regex(names, pattern, groups):
 
 
 def read_labels(path, names):
+    lookup = name_lookup(names)
     with Path(path).open(encoding="utf-8-sig", newline="") as source:
         reader = csv.DictReader(source)
         rows = {}
@@ -61,7 +62,10 @@ def read_labels(path, names):
             for key in ("image","file","group","subject","section"):
                 if key in entry:
                     entry[key] = restore(entry[key],entry.get("fpbmetadataversion")).strip()
-            name = entry.get("image") or entry.get("file")
+            key = entry.get("image") or entry.get("file") or ""
+            name = lookup.get(key.replace("\\","/"))
+            if name is None:
+                raise ValueError(f"Unknown or ambiguous image: {key}. Include its subfolder and file extension.")
             use = use_image(entry.get("use","yes"))
             if not name or name in rows or (use and (not entry.get("subject") or not entry.get("group"))):
                 raise ValueError("Provide unique image names and label each included group and subject.")

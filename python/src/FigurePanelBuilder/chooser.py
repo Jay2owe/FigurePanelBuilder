@@ -35,7 +35,7 @@ def result_scores(result):
     if result.settings.get("unguided"):
         return {}
     scores = z_scores(result.measurements)
-    if result.settings.get("embedded_measurement"):
+    if "guiding_value" in result.measurements:
         return {result.settings["guiding_statistic"]:next(iter(scores.values()))}
     return scores
 
