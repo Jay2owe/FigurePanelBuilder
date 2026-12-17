@@ -73,7 +73,12 @@ class Projects:
             return
         self.start(partial(save_project_file,path,self.project_state(options)),self.project_saved,"Saving project…")
 
+    def project_title(self,name):
+        self.project_name = name
+        self.setWindowTitle("FigurePanelBuilder"+(" — "+name if name else ""))
+
     def project_saved(self,path):
+        self.project_title(Path(path).name)
         self.status.setText(f"Project saved in {path}")
 
     def open_project(self):
@@ -85,6 +90,7 @@ class Projects:
             return
         try:
             state = read_project(Path(name))
+            state["_opened_name"] = Path(name).name
             self.relink_button.hide()
             self.pending_project = None
             source = self.source
@@ -129,7 +135,18 @@ class Projects:
                 self.error(str(loaded)+" The open project is unchanged.")
                 return
             self.pending_project = None
-            self.restore_project(candidate,loaded)
+            from .desktop import Window, show_window
+            other = Window(defer_load=True)
+            try:
+                other.setScreen(self.screen())
+                other.resize(self.size())
+                other.project_title(candidate["_opened_name"])
+                other.restore_project(candidate,loaded)
+                show_window(other)
+            except Exception:
+                other.close()
+                raise
+            self.status.setText(f"Opened {candidate['_opened_name']} in another window.")
         self.start(read,checked,"Checking project sources…")
 
     def relink_project(self):

@@ -214,10 +214,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     export_progress = Signal(str,int,int)
     reading = Signal(str, int, object)
 
-    def __init__(self, source=None):
+    def __init__(self, source=None, *, defer_load=False):
         super().__init__()
         self.setObjectName("window")
-        self.setWindowTitle("FigurePanelBuilder")
+        self.project_title("")
         self.setStyleSheet(STYLE)
         self.setAttribute(Qt.WA_DeleteOnClose, False)
         self.resize(1240, 790)
@@ -321,7 +321,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             t.currentCellChanged.connect(self.navigate)
         self.picks.cellClicked.connect(self.choose_row)
         self.go(0)
-        self.load(source)
+        if not defer_load:
+            self.load(source)
 
     def page(self, title, hint):
         wrapper = QScrollArea()
@@ -576,6 +577,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.export_request = None
         self.result = None
         self.source = source
+        if not reload:
+            self.project_title("")
         self.folder.setText(str(source) if isinstance(source,(str,Path)) else "")
         self.reload_button.setText("Reload")
         self.idle.stop()
@@ -1166,7 +1169,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 self.error(e)
 
     def confirm_close(self):
-        if self.base is None or self.source is None:
+        if self.base is None or (self.source is None and not self.project_name):
             return True
         answer = QMessageBox.question(self,"Close FigurePanelBuilder?",
             "Close this window? Any changes since the last project save will be lost.",
@@ -1205,10 +1208,14 @@ def launch(source=None):
         app = QApplication(["FigurePanelBuilder"])
         app.setStyle("Fusion")
     window = Window(source)
+    show_window(window)
+    if standalone:
+        app.exec()
+    return window
+
+
+def show_window(window):
     screen = window.screen().availableGeometry()
     window.resize(min(window.width(),screen.width()-40),min(window.height(),screen.height()-75))
     _windows.add(window)
     window.show()
-    if standalone:
-        app.exec()
-    return window

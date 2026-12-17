@@ -40,6 +40,80 @@ def ready(w):
     QApplication.processEvents()
 
 
+def open_another(w,button=None,*,keep=False):
+    from FigurePanelBuilder.desktop import _windows
+    from PySide6.QtTest import QTest
+    original=w.base
+    existing=_windows.copy()
+    QTest.mouseClick(button if button is not None else w.open_project_button,Qt.LeftButton)
+    ready(w)
+    assert w.isVisible() and w.base is original
+    opened=_windows-existing
+    assert len(opened)==1,w.status.text()
+    other=opened.pop()
+    ready(other)
+    assert other.isVisible() and other.parent() is None
+    if not keep:
+        w.close()
+        assert other.isVisible()
+    return other
+
+
+@pytest.mark.parametrize("close_original",[True,False])
+def test_two_independent_windows(app,tmp_path,monkeypatch,close_original):
+    from PySide6.QtWidgets import QFileDialog
+    from FigurePanelBuilder.desktop import _windows
+    project=tmp_path/"Saved layout.fpb.json"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+    w=fpb.launch()
+    other=None
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        w.width_px.setValue(210)
+        ready(w)
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+        w.width_px.setValue(284)
+        w.rows.item(0,1).setText("Unsaved")
+        ready(w)
+        before=np.asarray(w.layout_image).copy()
+        other=open_another(w,keep=True)
+        assert other.width_px.value()==210 and w.width_px.value()==284
+        assert other.rows.item(0,1).text()!="Unsaved"
+        assert project.name in other.windowTitle() and project.name in w.windowTitle()
+        from PySide6.QtWidgets import QMessageBox
+        monkeypatch.setattr(QMessageBox,"question",lambda *args:QMessageBox.Cancel)
+        other.cancel_button.click()
+        assert other.isVisible() and w.isVisible()
+        assert w.pages.currentIndex()==other.pages.currentIndex()==3
+        other.steps[1].click()
+        ready(other)
+        other.channels.cellWidget(0,0).setText("Comparison")
+        ready(other)
+        assert w.channels.cellWidget(0,0).text()=="Nuclei"
+        assert w.rows.item(0,1).text()=="Unsaved"
+        assert np.array_equal(before,np.asarray(w.layout_image))
+        if os.getenv("FPB_CAPTURE"):
+            for window,name in [(w,"original-layout"),(other,"reopened-channels")]:
+                assert window.grab().save(str(Path(os.environ["FPB_CAPTURE"])/(name+".png")))
+        closed,live=(w,other) if close_original else (other,w)
+        closed.close()
+        assert closed not in _windows and live in _windows and live.isVisible()
+        live.steps[4].click()
+        ready(live)
+        assert live.pages.currentIndex()==4 and live.result is not None
+        assert live.width_px.value()==(210 if close_original else 284)
+    finally:
+        if other is not None and other.isVisible():
+            other.close()
+        if w.isVisible():
+            w.close()
+
+
 def capture(w, page):
     if not os.environ.get("FPB_CAPTURE"):
         return
@@ -308,8 +382,7 @@ def test_draft_and_repeat_export(app,tmp_path,monkeypatch):
         w.reset_choices()
         ready(w)
         assert w.result.selected
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert w.pages.currentIndex()==2 and w.mode.currentIndex()==2
         assert not w.result.selected and not w.current_picks.count()
         w.steps[4].click()
@@ -356,8 +429,7 @@ def test_draft_and_repeat_export(app,tmp_path,monkeypatch):
         assert project.exists(),w.status.text()
         w.length.setText("10")
         ready(w)
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert w.show_bar.isChecked() and w.length.text()=="bad" and w.result is None
         w.show_bar.setChecked(False)
         ready(w)
@@ -476,8 +548,7 @@ def test_channel_switch_and_name(app,tmp_path,monkeypatch):
         QTest.keyClick(switch,Qt.Key_Space)
         ready(w)
         assert list(w.result.ranges)==["Marker","Nuclei"]
-        QTest.mouseClick(w.open_project_button,Qt.LeftButton)
-        ready(w)
+        w=open_another(w)
         QTest.mouseClick(w.steps[1],Qt.LeftButton)
         ready(w)
         assert not w.channels.cellWidget(0,4).isChecked()
@@ -1029,8 +1100,7 @@ def test_relink_existing_folder_and_statistic(app,tmp_path,monkeypatch,extension
         if os.getenv("FPB_CAPTURE"):
             assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/f"locate-table-{extension}.png"))
         monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(backup),""))
-        w.relink_button.click()
-        ready(w)
+        w=open_another(w,w.relink_button)
         assert not w.relink_button.isVisible() and w.base is not current,w.status.text()
         assert w.source==saved and Path(w.stat_file.text())==backup
         assert w.result.selected==["G_S1.tif"]
@@ -1099,8 +1169,7 @@ def test_reopen_project_and_refuse_changed_source(app,tmp_path,monkeypatch):
         ready(w)
         root.rename(tmp_path/"moved")
         monkeypatch.setattr(QFileDialog,"getExistingDirectory",lambda *a:str(tmp_path/"moved"))
-        QTest.mouseClick(w.open_project_button,Qt.LeftButton)
-        ready(w)
+        w=open_another(w)
         assert w.pages.currentIndex()==3,w.status.text()
         assert w.result.ranges["Blue nuclei"][0]==5
         assert w.formats["all_png"].isChecked()
@@ -1590,8 +1659,7 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
     w = fpb.launch()
     try:
         ready(w)
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert w.channel_indexes==[1,0],w.status.text()
         assert list(w.result.ranges)==["Marker","Nuclei"]
         assert w.result.ranges["Marker"]==(5,7900)
@@ -1617,8 +1685,7 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         assert state["assignments"]=={"Control":1,"DrugA":1,"DrugB":2,"Wash":2}
         assert state["formats"]["png"] is False
         monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(target),""))
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert np.array_equal(before,w.result.render(**w.options))
     finally:
         w.close()
@@ -1969,8 +2036,7 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
         assert target.exists(),w.status.text()
         if os.getenv("FPB_PLUGIN"):
             target=java_resave(target)
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert w.pages.currentIndex()==3 and w.grid_groups,w.status.text()
         assert np.array_equal(before,w.result.render(**w.options))
         w.back.click()
@@ -2015,8 +2081,7 @@ def test_pyflash_measurement(app,tmp_path,monkeypatch):
         w.stat_source.setCurrentIndex(0)
         ready(w)
         assert "guiding_value" not in w.result.measurements
-        w.open_project_button.click()
-        ready(w)
+        w=open_another(w)
         assert w.stat_source.currentIndex()==2,w.status.text()
         assert w.measurement["values"]==values
         assert w.result.selected==[names[2]]
