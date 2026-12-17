@@ -46,6 +46,14 @@ For depth stacks, **Maximum projection** keeps the brightest pixel at each posit
 
 **Guiding statistic** controls the suggested selection. The default averages the brightest 1% of pixels per image and channel. To use your own values, select **Numeric CSV column**, choose a file with a `File`, `Filename` or `image` column matching the source names, and choose a numeric column. Supply one value per included image. The same imported value guides each channel.
 
+### Choose by a PyFLASH measurement
+
+After measuring the practice images in PyFLASH, open **Results → Open FigurePanelBuilder editor**. Select **Existing result**, choose **Count**, enter **Cell counts** as the save name and choose **Assign conditions**. In **Channels**, check that **Guiding statistic** shows **PyFLASH measurement** and the column is **Count**.
+
+The chooser uses one count per field and ranks animals by how close their average count is to the group mean. The images still show the whole field, even if you counted inside a region. Use **None** in the PyFLASH chooser to start with no suggestions and pick sections yourself.
+
+Choose **Save project...** and use the Python project format to keep the measurement values with your selections. To reopen it, send the same images from PyFLASH and use **Open project...** in this window. Keep the source PyFLASH project too. The saved figure settings do not contain the pixels.
+
 ## 3. Compare sections and choose the images to show
 
 ![The chooser shows histograms, group scores, section thumbnails and current picks](desktop-selection.png)
