@@ -94,21 +94,50 @@ def write_channel(writer, image, labels, pixel):
                  **resolution)
 
 
+def reserve(value, used, suffix=""):
+    name = value
+    if name.casefold() in used:
+        name += suffix
+    n = 2
+    while name.casefold() in used:
+        name = f"{value}{suffix}_{n}"
+        n += 1
+    used.add(name.casefold())
+    return name
+
+
+def panel_names(result, png, tiff, merge):
+    """Reserve PNG names before stack names, as Fiji FigureWriter does."""
+    def safe(value, fallback):
+        name = re.sub(r"[^A-Za-z0-9._-]", "_", str(value).strip() or fallback)
+        return re.sub("_+", "_", name).lstrip(".")[:140] or "File"
+
+    labels = result.measurements.drop_duplicates("image").set_index("image")
+    used, bases, files = set(), {}, {}
+    folder = Path("Supporting files") / "panels"
+    channels = list(result.ranges)
+    if merge and len(channels) > 1:
+        channels.append("Merge")
+    for key in result.selected:
+        row = labels.loc[key]
+        base = safe(row.group, "Unassigned") + "_" + safe(row.subject, "Unknown")
+        if str(row.section).strip():
+            base += "_" + safe(row.section, "Section")
+        bases[key] = base[:115]
+        if png:
+            for column, channel in enumerate(channels, 1):
+                stem = reserve(bases[key] + "_" + safe(channel, "Panel")[:75], used)
+                files[key, column] = folder / (stem + ".png")
+    if tiff:
+        for key, base in bases.items():
+            files[key, "stack"] = folder / (reserve(base + "_channels", used) + ".tif")
+    return files
+
+
 def project_names(metadata, channels):
     """Fiji stems, with case-insensitive collision checks across the whole folder."""
     def safe(value):
         return re.sub(r"[^A-Za-z0-9._-]", "_", value.strip()) or "panel"
-
-    def reserve(value, used, suffix=""):
-        name = value
-        if name.casefold() in used:
-            name += suffix
-        n = 2
-        while name.casefold() in used:
-            name = f"{value}{suffix}_{n}"
-            n += 1
-        used.add(name.casefold())
-        return name
 
     bases, pngs = set(), set()
     for group, subject, section in metadata:
@@ -216,16 +245,16 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         panel_tiff = choices["panels"] and choices["tiff"]
         grouped=panel_png and project and project.get("flash_export")
         folders=flash_folders(root,result) if grouped else {}
-        if panel_png and not grouped:
+        panel_paths = {}
+        if (panel_png and not grouped) or panel_tiff:
             (support/"panels").mkdir()
-        if panel_tiff:
-            (root/"panels").mkdir()
+            panel_paths = panel_names(result, panel_png and not grouped, panel_tiff, options["merge"])
         records = []
         writer = None
 
         def receive(image, record):
             nonlocal writer
-            png = (support/record["file"]).with_suffix(".png")
+            key = record["image"]
             record["file"] = ""
             if panel_png:
                 if grouped:
@@ -234,13 +263,15 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
                     if slot<len(result.ranges):
                         number=result.settings["source_channels"][slot]
                         filename=f"C{number}_"+flash_segment(record["channel"],"Channel")+".png"
-                    png=folders[record["image"]]/filename
+                    png=folders[key]/filename
+                else:
+                    png = root / panel_paths[key, record["column"]]
                 image.save(png)
                 record["png"] = record["file"] = png.relative_to(root).as_posix()
             # compose emits the enabled channels in order, followed by the optional merge.
             column = record["column"]
             if panel_tiff and column <= len(result.ranges):
-                stack = Path("panels")/f"r{record['row']:03}_channels.tif"
+                stack = panel_paths[key, "stack"]
                 if column == 1:
                     writer = handles.enter_context(tifffile.TiffWriter(root/stack,imagej=True))
                 write_channel(writer,image,result.ranges,calibration.get(record["image"]))

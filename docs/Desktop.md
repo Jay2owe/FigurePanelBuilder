@@ -154,7 +154,7 @@ Choose **Browse** to select a parent folder. The app creates a figure folder und
 | Review the assembled figure | PNG or TIFF |
 | Edit text and scale bars alongside embedded images | SVG |
 | Reuse individual display-adjusted panels | Choose **PNG** and **Individual panels**. Find each channel and merge in `Supporting files/panels`. For images sent from PyFLASH, open `Individual Images` and choose a condition folder instead. |
-| Open the chosen images as stacks in Fiji | Choose **TIFF** and **Individual panels**. Open a file such as `panels/r001_channels.tif` in Fiji. Move the channel slider to switch between channels. Each stack keeps the image calibration when available and excludes the merge. The values are display-adjusted RGB. |
+| Open the chosen images as stacks in Fiji | Choose **TIFF** and **Individual panels**. Open a file such as `Supporting files/panels/WT_M01_S1_channels.tif` in Fiji. Move the channel slider to switch between channels. Each stack keeps the image calibration when available and excludes the merge. The values are display-adjusted RGB. |
 | Save the vector figure without separate panels | Choose **SVG** alone and clear the supporting file and entire project options. No separate panels are written. |
 | Check selections and group scores | Open `Supporting files` for `selection.csv` (subjects), `section_selection.csv` (images), `group_quantification.csv` and `group_quantification.png`. Quick grid and unguided manual selection omit group comparisons. |
 | Trace sources and settings | `manifest.csv`, `measurements.csv`, `settings.json` and `Supporting files/methods.txt` |

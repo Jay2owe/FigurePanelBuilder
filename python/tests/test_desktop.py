@@ -1061,7 +1061,7 @@ def test_individual_panel_formats(app,tmp_path):
             assert w.output_path==folder, w.status.text()
             paths = pd.read_csv(folder/"manifest.csv",keep_default_na=False)
             assert all((folder/name).is_file() for name in paths.file if name)
-            assert len(list((folder/"panels").glob("*.tif")))==(2 if fmt=="tiff" else 0)
+            assert len(list((folder/"Supporting files"/"panels").glob("*.tif")))==(2 if fmt=="tiff" else 0)
             assert len(list((folder/"Supporting files"/"panels").glob("*.png")))==(6 if fmt=="png" else 0)
             if fmt=="tiff":
                 assert (paths.file!="").sum()==4
@@ -1123,6 +1123,50 @@ def test_subject_export_with_repeated_sections(app,tmp_path):
         assert Path(panel.PanelFile).is_file() and output in Path(panel.PanelFile).parents
     finally:
         w.close()
+
+
+@pytest.mark.skipif(not (os.getenv("FPB_PLUGIN") and os.getenv("FPB_IMAGEJ_JAR")),
+                    reason="Needs the Fiji plugin and ImageJ")
+def test_panel_names_match_fiji_writer(tmp_path):
+    import subprocess
+    from types import SimpleNamespace
+    import pandas as pd
+    from FigurePanelBuilder.wizard_export import panel_names
+
+    Image.new("RGB", (100,100), "blue").save(tmp_path/"source.png")
+    source = tmp_path/"Write.java"
+    source.write_text("""
+import fpb.figure.*;
+import java.io.File;
+import java.util.ArrayList;
+class Write {
+    public static void main(String[] args) throws Exception {
+        var records = new ArrayList<PanelRecord>();
+        for (String key: new String[]{"first","second"}) {
+            int c = 0;
+            for (String label: new String[]{"A/B","A B","channels","Merge"}) {
+                records.add(new PanelRecord(new File("source.png"),".WT","M  01","S1",
+                    key,label,label,c == 3 ? -1 : c,100,100,0.5,0.5,null));
+                c++;
+            }
+        }
+        var out = new FigureWriter().writeFigure(new File("fixture"),"Test",records,
+                                                 PanelConfig.builder().build());
+        System.out.println(out.figureDirectory().getAbsolutePath());
+    }
+}
+""","utf8")
+    cp = os.pathsep.join([os.environ["FPB_PLUGIN"],os.environ["FPB_IMAGEJ_JAR"]])
+    out = subprocess.check_output(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+        "-Xmx256m","-cp",cp,str(source)],cwd=tmp_path,text=True,timeout=30,
+        creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    root = Path(out.strip().splitlines()[-1])
+    keys = ["first","second"]
+    data = pd.DataFrame(dict(image=keys,group=".WT",subject="M  01",section="S1"))
+    result = SimpleNamespace(measurements=data,selected=keys,ranges=["A/B","A B","channels"])
+    files = panel_names(result,True,True,True)
+    actual = {p.relative_to(root) for p in (root/"Supporting files"/"panels").iterdir()}
+    assert len(actual)==10 and actual==set(files.values())
 
 
 def test_project_names_preserve_fiji_labels_and_protect_collisions():
@@ -1219,16 +1263,19 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert len(table)==12 and table.Chosen.sum()==4
         assert np.allclose(table.groupby("ChannelIndex").ZScore.std(),1)
         assert len(list((support/"panels").glob("*.png")))==6
-        assert len(list((folder/"panels").glob("*.tif")))==len(w.result.selected)
-        for row in (1,2):
-            stack_path = folder/"panels"/f"r{row:03}_channels.tif"
+        assert len(list((folder/"Supporting files"/"panels").glob("*.tif")))==len(w.result.selected)
+        assert not (folder/"panels").exists()
+        for _, row in panels[panels.ChannelIndex==0].iterrows():
+            stem = "_".join(str(v) for v in (row.Group,row.Subject,row.Section) if pd.notna(v))
+            stack_path = support/"panels"/(stem+"_channels.tif")
+            assert Path(row.PanelFile)==support/"panels"/(stem+"_Nuclei.png")
             with tifffile.TiffFile(stack_path) as stack:
                 assert stack.imagej_metadata["channels"]==2
                 assert stack.imagej_metadata["hyperstack"]
                 assert stack.imagej_metadata["Labels"]==["Nuclei","Signal"]
                 assert stack.pages[0].tags["XResolution"].value==(20000,1)
-                for c, plane in enumerate(stack.asarray(),1):
-                    with Image.open(support/"panels"/f"r{row:03}_c{c:02}.png") as rendered:
+                for label, plane in zip(("Nuclei","Signal"), stack.asarray(), strict=True):
+                    with Image.open(support/"panels"/(stem+"_"+label+".png")) as rendered:
                         assert np.array_equal(plane,np.asarray(rendered))
             if os.environ.get("FPB_IMAGEJ_JAR"):
                 import jpype
