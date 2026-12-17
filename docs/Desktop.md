@@ -40,7 +40,11 @@ For a stack without axis labels, choose **ZYX** if the planes are depth slices o
 
 ![The Channels screen shows the order, names, colours and projection controls](desktop-channels.png)
 
-Leave **Nuclei** and **Signal** enabled for the demo. For an ImageJ TIFF with a saved colour table per channel, the app starts with the colours from the first file. Give enabled channels distinct names. **Merge** is reserved for the combined image. Choose a palette colour or click a swatch to set a custom tint. The arrows move the channel in the figure. **Include merged column** adds the combined image.
+Use the green switch beside each channel number to include it. Click directly in **Name** to type a label. Leave **Nuclei** and **Signal** enabled for the demo. For an ImageJ TIFF with a saved colour table per channel, the app starts with the colours from the first file. Give enabled channels distinct names. **Merge** is reserved for the combined image. Choose a palette colour or click a swatch to set a custom tint. The arrows move the channel in the figure. **Include merged column** adds the combined image.
+
+Tick **Inspect images** and click a channel name to see that channel across the source images. Drag **Low** and **High** or type values beside the sliders. The preview and sliders follow the same enabled channel. Switching off the last channel clears the preview. Turn one back on to continue.
+
+![The Signal channel renamed Marker with its display limits beside the sliders](desktop-channel-inspection.png)
 
 For depth stacks, **Maximum projection** keeps the brightest pixel at each position. **Mean** averages the slices, **Sum** adds them and **First slice** uses only the first plane. Choosing a projection recalculates measurements and display limits automatically. Your channel names, colours and order stay in place.
 
