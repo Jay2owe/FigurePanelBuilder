@@ -125,13 +125,15 @@ def _metadata(names, metadata):
         return pd.DataFrame([
             dict(image=n, group=n.split("_")[0] if "_" in n else "All",
                  subject=Path(n).stem) for n in names])
-    df = (metadata.copy() if isinstance(metadata, pd.DataFrame)
-          else pd.read_csv(metadata, dtype=str, keep_default_na=False))
+    df = metadata
     keys = ["image", "group", "subject"]
     if not set(keys) <= set(df):
         raise ValueError("Metadata requires image, group and subject columns")
     if df[keys].isna().any().any() or any(df[k].astype(str).str.strip().eq("").any() for k in keys):
         raise ValueError("Blank image, group or subject")
+    if "section" in df:
+        keys.append("section")
+        df["section"] = df["section"].fillna("")
     df = df[keys].astype(str)
     if df.image.duplicated().any() or set(df.image) != set(names):
         raise ValueError("Metadata must contain every image exactly once")
@@ -230,11 +232,27 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
         raise ValueError("Invalid percentiles or brightest_percent")
     images, records = {}, []
     counts = {}
+    excluded = set()
+    if metadata is not None:
+        from .metadata_csv import import_columns, use_image
+        metadata = import_columns(metadata.copy() if isinstance(metadata,pd.DataFrame)
+                                  else pd.read_csv(metadata,dtype=str,keep_default_na=False))
+        if {"image","use","fpbmetadataversion"} <= set(metadata):
+            if metadata.image.duplicated().any():
+                raise ValueError("Metadata must contain every image exactly once")
+            use = metadata["use"].map(use_image)
+            excluded = set(metadata.loc[~use,"image"])
+            metadata = metadata.loc[use].copy()
     labels = None
     calibration, frames, palettes = {}, {}, {}
     colour_copies = set()
     for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None, colour_copies):
         if source_names is not None and name not in source_names and name.partition("#series=")[0] not in source_names:
+            continue
+        if name in excluded:
+            excluded.remove(name)
+            calibration.pop(name,None)
+            colour_copies.discard(name)
             continue
         planes = _project(a, order, projection)
         if labels is None:
@@ -272,6 +290,10 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
                                 brightest_mean=brightest, axes=order,
                                 shape="x".join(map(str, a.shape)), dtype=str(a.dtype),
                                 pixel_sha256=digest))
+    if excluded:
+        raise ValueError("Metadata must contain every image exactly once")
+    if not images and metadata is not None and metadata.empty:
+        raise ValueError("Include at least one image in the metadata table.")
     if not images:
         raise ValueError("The saved image series could not be found.")
     data = pd.DataFrame(records).merge(_metadata(list(images), metadata), on="image",

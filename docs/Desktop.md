@@ -27,6 +27,7 @@ The editor opens with two groups of three synthetic images. **Use demo** reloads
 
 - For names such as `Control_S1_02.tif`, split on `_` and assign **Group**, **Subject**, **Section** in order. **Subfolder** uses the enclosing folder as the group. For irregular names use **Advanced…** or **Import CSV**.
 - **Export CSV** gives you a template. Keep one row for every file including the extension, subfolder and series suffix where shown. The required columns are `File` (or `image`), `Group` and `Subject`. Optional columns are `Section` and `Use` (`yes` or `no`).
+- To reuse labels in Fiji, choose **Export CSV** here or open `Supporting files/metadata.csv` after building the figure. Import that file in Fiji with the same source images. Keep the `FPBMetadataVersion` column and any leading apostrophes. They preserve text such as `001`. The Python editor restores your ticks from `Use`. Fiji imports the labels and ignores `Use`, so check the ticked files there.
 
 The desktop reader accepts grayscale TIFF, PNG, JPEG, BMP and GIF images. Use the original channel data for measurements. Choose **RGB copies only** to view flattened red, green and blue pictures separately. If only colour copies are present, the editor opens them directly. Their values measure displayed colour intensities. They cannot recover the original fluorescence channels. The measurements table and exported methods identify these inputs. For time series the desktop uses the first time point.
 
@@ -148,7 +149,7 @@ Choose **Browse** to select a parent folder. The app creates a figure folder und
 | Save the vector figure without separate panels | Choose **SVG** alone and clear the supporting file and entire project options. No separate panels are written. |
 | Check selections and group scores | Open `Supporting files` for `selection.csv` (subjects), `section_selection.csv` (images), `group_quantification.csv` and `group_quantification.png`. Quick grid and unguided manual selection omit group comparisons. |
 | Trace sources and settings | `manifest.csv`, `measurements.csv`, `settings.json` and `Supporting files/methods.txt` |
-| Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
+| Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `Supporting files/All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
 
 Keep the original scans for quantitative work. Display-adjusted exports use the chosen contrast limits and colours.
 

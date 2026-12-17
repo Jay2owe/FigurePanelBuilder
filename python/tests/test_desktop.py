@@ -559,6 +559,92 @@ def test_channel_switch_and_name(app,tmp_path,monkeypatch):
         w.close()
 
 
+@pytest.mark.skipif(not os.getenv("FPB_PLUGIN"),reason="Use Fiji's metadata reader and writer")
+def test_exchange_fiji_labels(app,tmp_path,monkeypatch):
+    import subprocess
+    from PySide6.QtWidgets import QFileDialog,QPushButton
+    from PySide6.QtTest import QTest
+    from FigurePanelBuilder.metadata_page import read_labels
+    source=tmp_path/"Labels.java"
+    source.write_text("""
+import fpb.meta.*;
+import java.io.File;
+import java.util.Arrays;
+class Labels {
+    public static void main(String[] args) throws Exception {
+        MetadataRow a=new MetadataRow(new File("sample,1.tif"),"Group, A","001","'first");
+        MetadataRow b=new MetadataRow(new File("sample2.tif"),"Group B","002","=2+2");
+        MetadataTable table=new MetadataTable(Arrays.asList(a,b));
+        if(args.length==0) MetadataTableIO.exportCsv(table,new File("java.csv"));
+        else {
+            a.setLabels("wrong","wrong","wrong");
+            b.setLabels("wrong","wrong","wrong");
+            MetadataTableIO.importCsv(table,new File(args[0]));
+            if (!"Group, A".equals(a.group)||!"001".equals(a.subject)||!"'first".equals(a.section)
+                ||!"Group B".equals(b.group)||!"002".equals(b.subject)||!"=2+2".equals(b.section))
+                throw new AssertionError("Changed labels in "+args[0]);
+        }
+    }
+}
+""",encoding="utf8")
+    def java(*args):
+        cp=os.pathsep.join([os.environ["FPB_PLUGIN"],os.environ["FPB_IMAGEJ_JAR"]])
+        subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=1",
+                        "-Xmx128m","-cp",cp,str(source),*args],cwd=tmp_path,check=True,
+                       timeout=30,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    for name in ("sample,1.tif","sample2.tif"):
+        offset=5000 if name=="sample2.tif" else 0
+        tifffile.imwrite(tmp_path/name,np.arange(4096,dtype=np.uint16).reshape(64,64)+offset)
+    java()
+    expected=[("Group, A","001","'first",True),("Group B","002","=2+2",True)]
+    labels=tmp_path/"java.csv"
+    result=fpb.analyze(tmp_path,metadata=labels)
+    assert list(result.measurements[["group","subject","section"]].itertuples(index=False,name=None))==[v[:3] for v in expected]
+    exported=tmp_path/"python.csv"
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(labels),""))
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(exported),""))
+    w=fpb.launch(tmp_path)
+    def click(text):
+        button=next(b for b in w.pages.currentWidget().findChildren(QPushButton) if b.text()==text)
+        QTest.mouseClick(button,Qt.LeftButton)
+        ready(w)
+    try:
+        ready(w)
+        click("Import CSV")
+        assert [row[1:] for row in w.metadata_rows()]==expected,w.status.text()
+        w.meta.item(1,4).setCheckState(Qt.Unchecked)
+        ready(w)
+        click("Export CSV")
+        expected[1]=(*expected[1][:3],False)
+        assert read_labels(exported,w.base.images)==expected
+        java(str(exported))
+        w.steps[4].click()
+        ready(w)
+        dest=tmp_path/"build"
+        w.destination.setText(str(dest))
+        QTest.mouseClick(w.next,Qt.LeftButton)
+        ready(w)
+        metadata=dest/"Supporting files"/"metadata.csv"
+        assert metadata.exists(),w.status.text()
+        assert read_labels(metadata,w.base.images)==expected
+        java(str(metadata))
+        replay=fpb.analyze(tmp_path,metadata=metadata)
+        assert list(replay.images)==["sample,1.tif"]
+        assert replay.ranges==fpb.analyze(tmp_path/"sample,1.tif").ranges
+        assert len(w.result.images)==1
+    finally:
+        w.close()
+
+
+def test_metadata_version_rules(tmp_path):
+    from FigurePanelBuilder.metadata_page import read_labels
+    path=tmp_path/"legacy.csv"
+    path.write_text("image,group,subject,section,use\na,Control,'001,'A,1\nb,,,,0\n")
+    assert read_labels(path,["a","b"])==[("Control","'001","'A",True),("","","",False)]
+    path.write_text("File,Group,Subject,Section,FPBMetadataVersion\na,Control,'001,'=B,2\n")
+    assert read_labels(path,["a"])==[("Control","'001","=B",True)]
+
+
 def test_grouped_metadata_and_channels(app,tmp_path):
     for i, group in enumerate(["left","right"]):
         folder = tmp_path/group
@@ -1011,7 +1097,7 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         log = w.export_log.toPlainText()
         assert w.export_log.isVisible() and "figure.svg" in log and "cancelled" not in log
         assert log.startswith(f"Wrote {sum(p.is_file() for p in folder.rglob('*'))} files")
-        assert "25 files in All project images" in log
+        assert "25 files in Supporting files/All project images" in log
         assert w.export_log.isVisible()
         if os.environ.get("FPB_CAPTURE"):
             w.resize(895,615)
@@ -1028,7 +1114,7 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert png.info["dpi"][0]==pytest.approx(600,abs=.1)
         assert np.array_equal(png,Image.open(folder/"figure.tif"))
         assert (folder/"figure.svg").is_file()
-        project = folder/"All project images"
+        project = folder/"Supporting files"/"All project images"
         assert len(list(project.glob("*.tif")))==6
         assert len(list(project.glob("*.png")))==18
         with tifffile.TiffFile(next(project.glob("0001_*.tif"))) as stack:
@@ -1094,7 +1180,7 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert not (only/"figure.tif").exists()
         assert not (only/"panels").exists()
         assert not (only/"measurements.csv").exists()
-        assert not (only/"All project images").exists()
+        assert not (only/"Supporting files"/"All project images").exists()
     finally:
         w.close()
 

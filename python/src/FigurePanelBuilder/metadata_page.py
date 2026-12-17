@@ -8,6 +8,7 @@ from PySide6.QtCore import Qt, QSignalBlocker
 from PySide6.QtGui import QColor
 
 from .sources import SUFFIXES
+from .metadata_csv import restore, write_labels, use_image
 
 FIELDS = ("Group", "Subject", "Section")
 
@@ -57,14 +58,14 @@ def read_labels(path, names):
         rows = {}
         for row in reader:
             entry = {k.strip().lower(): (v or "").strip() for k, v in row.items() if k}
+            for key in ("image","file","group","subject","section"):
+                if key in entry:
+                    entry[key] = restore(entry[key],entry.get("fpbmetadataversion")).strip()
             name = entry.get("image") or entry.get("file")
-            if not name or name in rows or not entry.get("subject") or not entry.get("group"):
-                raise ValueError("Provide unique image names, group and subject columns.")
-            value = entry.get("use", "yes").lower()
-            if value not in ("yes", "no", "1", "0", "true", "false"):
-                raise ValueError(f"Check the Use value for {name}.")
-            rows[name] = (entry["group"], entry["subject"], entry.get("section", ""),
-                          value in ("yes", "1", "true"))
+            use = use_image(entry.get("use","yes"))
+            if not name or name in rows or (use and (not entry.get("subject") or not entry.get("group"))):
+                raise ValueError("Provide unique image names and label each included group and subject.")
+            rows[name] = (entry.get("group",""),entry.get("subject",""),entry.get("section",""),use)
     if set(rows) != set(names):
         raise ValueError("Match every image exactly once, including any subfolder and file extension.")
     return [rows[name] for name in names]
@@ -395,7 +396,7 @@ class MetadataPage:
     def set_labels(self, compute):
         try:
             rows = compute()
-            if len(rows) != self.meta.rowCount() or any(not g or not s for g,s,*_ in rows):
+            if len(rows) != self.meta.rowCount() or any((not g or not s) and (not flag or flag[0]) for g,s,*flag in rows):
                 raise ValueError("Each image needs a group and subject.")
         except (OSError, ValueError, re.error, csv.Error) as problem:
             self.error(problem)
@@ -440,17 +441,17 @@ class MetadataPage:
             self.strategy.button(2).setChecked(True)
             self.set_labels(lambda: read_labels(path, self.base.images))
 
+    def metadata_rows(self):
+        for i in range(self.meta.rowCount()):
+            yield tuple(self.meta.item(i,j).text() for j in range(4)) + (
+                self.meta.item(i,4).checkState()==Qt.Checked,)
+
     def export_metadata(self):
         path = W.QFileDialog.getSaveFileName(self, "Export metadata", "metadata.csv", "CSV (*.csv)")[0]
         if not path:
             return
         try:
-            with Path(path).open("x", newline="", encoding="utf-8") as stream:
-                writer = csv.writer(stream)
-                writer.writerow(["image", "group", "subject", "section", "use"])
-                for i in range(self.meta.rowCount()):
-                    writer.writerow([self.meta.item(i,j).text() for j in range(4)] +
-                                    [int(self.meta.item(i,4).checkState()==Qt.Checked)])
+            write_labels(path,self.metadata_rows(),include_use=True)
             self.status.setText("Saved " + path)
         except OSError as problem:
             self.error(problem)

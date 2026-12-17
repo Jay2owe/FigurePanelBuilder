@@ -51,7 +51,7 @@ result = fpb.run_pipeline(
 | `output` | A new directory for the complete export. Omit for measurements alone. |
 | `axes` | Z is depth, C is channel, Y and X are height and width. Arrays default to YX, CYX or ZCYX. TIFFs use their axes, with generic IYX and QYX stacks treated as ZYX. Set explicitly if needed. |
 | `channels` | Unique names in input order. Defaults to Channel 1, Channel 2 and so on. |
-| `metadata` | CSV path or DataFrame with one row per image and columns image, group, subject. Match TIFF filenames including the extension. Without a table the prefix before the first underscore gives the group, otherwise All. The filename stem gives the subject. |
+| `metadata` | CSV path or DataFrame with one row per image and columns `image` (or `File`), `group`, `subject` and optionally `section`. Match TIFF filenames including the extension. Column names are case-insensitive. Without a table the prefix before the first underscore gives the group, otherwise All. The filename stem gives the subject. |
 | `projection` | Collapse depth by maximum, mean or sum before measurement. |
 | `percentiles` | Lower and upper percentiles of all projected pixels in a channel, including unselected sections. The default clips each tail at 0.1%. |
 | `ranges` | Override specific channels, for example `{"Signal": (0, 1200)}`. The tuple contains intensities, not percentiles. |
@@ -111,6 +111,8 @@ print(r.measurements.groupby("channel")["mean"].mean())
 The six two-channel images produce 12 rows. The Control_S1 nuclei channel has mean intensity 76.99 and brightest-1% mean 741.61, rounded to two decimals.
 
 ### Use your own files and a metadata table
+
+You can use a FigurePanelBuilder metadata CSV from Fiji or the Python editor directly. Pass the CSV path to preserve identifiers with leading zeros. For versioned exports from the Python editor, rows with `Use` set to `0` are excluded from measurements, ranking and display ranges. Fiji files without `Use` include every listed image.
 
 For two TIFF stacks called `a.tif` and `b.tif`, save the following table as `sections.csv`.
 

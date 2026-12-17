@@ -154,7 +154,7 @@ def flash_folders(root,result):
     return folders
 
 
-def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source, *, project=None):
+def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source, *, project=None, metadata_rows=None):
     path = Path(path)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"Choose a new output directory: {path}")
@@ -242,10 +242,14 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         if choices["records"]:
             save_records(root,result,records,chart,layout,path,calibration,sources,source,choices)
             advance("Saved measurements and methods")
-        metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
-        metadata.to_csv(support/"metadata.csv",index=False)
+        from .metadata_csv import write_labels
+        if metadata_rows is None:
+            metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
+            write_labels(support/"metadata.csv",metadata.itertuples(index=False,name=None))
+        else:
+            write_labels(support/"metadata.csv",metadata_rows,include_use=True)
         if entire:
-            project_images(root,result,options,choices,calibration,checkpoint,advance)
+            project_images(support,result,options,choices,calibration,checkpoint,advance)
         if project is not None:
             from .projects import save_project_file
             save_project_file(root/"figure.fpb.json",project)

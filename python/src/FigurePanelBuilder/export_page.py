@@ -137,11 +137,11 @@ class ExportPage:
             self.export_log.setPlainText(f"Saved to {path}\nCould not list files. {exc}")
             return
         lines = [f"Wrote {len(files)} files to {path}"]
-        project = "All project images"
-        lines.extend(str(p) for p in files if p.parts[0]!=project)
-        count = sum(p.parts[0]==project for p in files)
+        project = Path("Supporting files")/"All project images"
+        lines.extend(str(p) for p in files if project not in p.parents)
+        count = sum(project in p.parents for p in files)
         if count:
-            lines.insert(1,f"{count} files in {project}")
+            lines.insert(1,f"{count} files in {project.as_posix()}")
         self.export_log.setMaximumBlockCount(0)
         self.export_log.setPlainText("\n".join(lines))
 
@@ -307,6 +307,6 @@ class ExportPage:
                    else "image-metadata" for name in calibration}
         sources = dict(colours=colours,calibration=origins)
         work = partial(export_bundle,path,self.result,self.options,choices,calibration,
-                       chart,self.cancelling,self.export_progress.emit,sources,self.source,project=project)
+                       chart,self.cancelling,self.export_progress.emit,sources,self.source,project=project,metadata_rows=list(self.metadata_rows()))
         self.start(work,self.saved,"Writing figure…")
         self.pages.setEnabled(True)
