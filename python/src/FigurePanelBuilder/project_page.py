@@ -228,6 +228,7 @@ class Projects:
         self.gap.setValue(options["gap"])
         self.dpi.setValue(options["dpi"])
         design = options["design"]
+        self.allow_partial_bars = design.get("allow_partial_bars",False)
         self.bar_corner.setCurrentText(design["bar_corner"])
         for key,field in self.fields.items():
             if key not in design:

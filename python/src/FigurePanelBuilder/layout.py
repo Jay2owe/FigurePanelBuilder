@@ -161,6 +161,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         text(row_width + j * (width + gap) + width//2, header//2, title, True)
     y = header
     panels = []
+    omitted = {}
+    partial = bool(design and design.get("allow_partial_bars"))
     for i, (name, height) in enumerate(zip(names, heights)):
         if design:
             row_width, y, right = positions[name]
@@ -175,13 +177,17 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         px = pixel_size_um[name] if isinstance(pixel_size_um, Mapping) else pixel_size_um
         if px is not None and (not math.isfinite(px) or px <= 0):
             raise ValueError("pixel_size_um must be positive")
-        if scale_bar_um is not None:
-            if px is None or not math.isfinite(scale_bar_um) or scale_bar_um <= 0:
+        draw_bar = scale_bar_um is not None
+        if draw_bar:
+            if (px is None and not partial) or not math.isfinite(scale_bar_um) or scale_bar_um <= 0:
                 raise ValueError("Scale bars require positive scale_bar_um and pixel_size_um")
             if design:
-                length = overview_bar(originals.shape[2],px,scale_bar_um,width,inset_px)
+                length = None if px is None else overview_bar(originals.shape[2],px,scale_bar_um,width,inset_px)
                 if length is None:
-                    raise ValueError(f"Scale bar does not fit {name}. Check Layout → Calibration.")
+                    if not partial:
+                        raise ValueError(f"Scale bar does not fit {name}. Check Layout → Calibration.")
+                    omitted[name] = "Missing pixel size" if px is None else "Bar does not fit"
+                    draw_bar = False
             else:
                 length = round(width * scale_bar_um / (px * originals.shape[2]))
             if not design and (not 1 <= length <= width - 24 or height < 55):
@@ -229,7 +235,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     raise ValueError("Shorten the annotation or reduce its font size.")
                 left = x+inset_px if corner.endswith("left") else x+width-span-inset_px
                 inset = face.size//2+inset_px
-                if scale_bar_um and not free and corner == design["bar_corner"]:
+                if draw_bar and not free and corner == design["bar_corner"]:
                     inset += 40
                 if inset+face.size//2 > height:
                     raise ValueError("Use different corners for the annotation and scale bar.")
@@ -241,7 +247,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 if first:
                     controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
                 text(left,center_y,note,fill=design["ink"],face=face)
-            if scale_bar_um is not None and design:
+            if draw_bar and design:
                 thickness = max(1,int(design["thickness"]*style+.5))
                 inset = inset_px
                 corner = design["bar_corner"]
@@ -266,7 +272,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                                 (y+by+thickness)*scale-1),fill=ink)
                 svg.append(f'<rect x="{x+bx}" y="{y+by}" width="{length}" height="{thickness}" fill="{ink}"/>')
                 text(x+tx,y+ty+face.size//2,caption,fill=ink,face=face)
-            elif scale_bar_um is not None:
+            elif draw_bar:
                 face, unicode_units = _font(min(16,size))
                 caption = f"{format_length(scale_bar_um)} " + ("µm" if unicode_units else "um")
                 box = max(length, math.ceil(face.getlength(caption))) + 12
@@ -286,6 +292,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             record = dict(image=name, row_label=captions[name], channel=title, row=i+1, column=j+1,
                             file=f"panels/r{i+1:03}_c{j+1:02}.tif", pixel_size_um=px,
                             color=colors[j] if j < len(colors) else "additive")
+            if partial and scale_bar_um is not None:
+                record["scale_bar"] = omitted.get(name,"Drawn")
             if panel_sink:
                 panel_sink(original,record)
             elif preview is None:
@@ -296,6 +304,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                   scale_bar_um=scale_bar_um, panel_width=cell, gap=gap, dpi=dpi, row_labels=captions)
     if design:
         layout["design"] = design
+    if omitted:
+        canvas.info["omitted_bars"] = layout["omitted_bars"] = omitted
     return canvas, "\n".join(svg), panels, layout
 
 

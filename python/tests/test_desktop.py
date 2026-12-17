@@ -2244,6 +2244,89 @@ def test_imagej_tiff_colours_and_reserved_names(app,tmp_path):
         w.close()
 
 
+def test_partial_scale_bar_export(app,tmp_path,monkeypatch):
+    from xml.etree import ElementTree
+    import pandas as pd
+    from PySide6 import QtWidgets as W
+    from PySide6.QtCore import QTimer
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        first,second=w.result.selected
+        w.calibration[first]=(.4,.8)
+        w.pixel.clear()
+        ready(w)
+        assert w.result is None and "Missing pixel size" in w.status.text()
+        def opt_in():
+            dialog=app.activeModalWidget()
+            dialog.findChild(W.QCheckBox).click()
+            if os.environ.get("FPB_CAPTURE"):
+                dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"partial-calibration.png"))
+            next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply").click()
+        QTimer.singleShot(30,opt_in)
+        w.calibrate()
+        ready(w)
+        assert w.result is not None,w.status.text()
+        assert w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
+        assert "1 of 2" in w.summary.text()
+        project=tmp_path/"partial.fpb.json"
+        monkeypatch.setattr(W.QFileDialog,"getSaveFileName",lambda *args:(str(project),""))
+        monkeypatch.setattr(W.QFileDialog,"getOpenFileName",lambda *args:(str(project),""))
+        w.save_project_button.click()
+        ready(w)
+        w=open_another(w)
+        assert w.allow_partial_bars and w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
+        w.next.click()
+        ready(w)
+        missing=tmp_path/"missing"
+        w.destination.setText(str(missing))
+        w.build_button.click()
+        ready(w)
+        assert w.open_output.isEnabled(),w.status.text()
+        assert json.loads((missing/"settings.json").read_text("utf8"))["omitted_bars"]=={second:"Missing pixel size"}
+        assert "Missing pixel size" in (missing/"manifest.csv").read_text("utf8")
+        assert sum(node.text=="10 um" for node in ElementTree.parse(missing/"figure.svg").iter())==3
+        w.back.click()
+        ready(w)
+        w.calibration[second]=(.001,.001)
+        w.changed()
+        ready(w)
+        assert w.layout_image.info["omitted_bars"]=={second:"Bar does not fit"}
+        w.steps[4].click()
+        ready(w)
+        w.resize(895,615)
+        app.processEvents()
+        assert w.bar_warning.isVisible() and second in w.bar_warning.toPlainText()
+        if os.environ.get("FPB_CAPTURE"):
+            w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"partial-bars.png"))
+        output=tmp_path/"partial"
+        w.destination.setText(str(output))
+        w.build_button.click()
+        ready(w)
+        assert w.open_output.isEnabled(),w.status.text()
+        assert second+" — Bar does not fit" in w.export_log.toPlainText()
+        svg=ElementTree.parse(output/"figure.svg")
+        assert sum(node.text=="10 um" for node in svg.iter())==3
+        records=pd.read_csv(output/"manifest.csv")
+        assert set(records[records.image==first].scale_bar)=={"Drawn"}
+        assert set(records[records.image==second].scale_bar)=={"Bar does not fit"}
+        assert json.loads((output/"settings.json").read_text("utf8"))["omitted_bars"]=={second:"Bar does not fit"}
+        assert second+"  Bar does not fit" in (output/"Supporting files"/"methods.txt").read_text("utf8")
+        w.back.click()
+        ready(w)
+        w.pixel.setText("0.5")
+        w.calibration.pop(second)
+        w.changed()
+        ready(w)
+        w.steps[4].click()
+        ready(w)
+        assert not w.bar_warning.isVisible() and not w.bar_warning.toPlainText()
+    finally:
+        w.close()
+
+
 def test_overview_scale_bar_boundaries():
     from FigurePanelBuilder.layout import overview_bar, overview_geometry
     assert overview_geometry((400,200),200,18)==(100,200,.6,5)

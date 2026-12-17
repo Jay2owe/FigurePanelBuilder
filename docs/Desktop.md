@@ -145,6 +145,10 @@ In **Layout**, choose **Calibration…**. Each row represents a selected image. 
 
 **Bar width** shows the length in overview pixels after rotation, before export scaling. **Needs size** means the source has no calibration. **Does not fit** means the bar would be shorter than four pixels or extend into the margins. Adjust the bar length or cell size in Layout, then check the label in the preview.
 
+To keep a panel without a bar, tick **Omit scale bars on images without calibration or where the bar does not fit** and choose **Apply**. This choice covers all selected images, including later changes to the selection. Leave it unticked to require every bar. A Python project saves the choice.
+
+In **Export**, check **Scale bars omitted** for the source names and reasons. The figure keeps the other bars. The export log and `settings.json` list omissions. With **Quantification, manifest and methods** enabled, `manifest.csv` records the bar status for each panel and `Supporting files/methods.txt` lists the affected sources.
+
 1. To use each file’s **Embedded** calibration, clear **Pixel size** in Layout and leave both cells in the row blank.
 2. For **Missing pixel size**, check the microscope settings. Double-click the width and height cells and enter both values in µm per pixel. Choose **Apply**. These **Manual** values take priority over the shared size and file metadata. If you don’t know the size, turn off **Scale bar**.
 3. After a quarter-turn, the original height sets the horizontal scale. For example, the first image below uses 0.8 µm per pixel horizontally after rotation.

@@ -127,6 +127,12 @@ class ExportPage:
         self.label_warning = label("Labels shortened to fit. To edit them, return to Layout and choose External labels.")
         self.label_warning.hide()
         box.addWidget(self.label_warning)
+        self.bar_warning = W.QPlainTextEdit()
+        self.bar_warning.setAccessibleName("Scale bars omitted")
+        self.bar_warning.setReadOnly(True)
+        self.bar_warning.setFixedHeight(4*self.bar_warning.fontMetrics().lineSpacing()+12)
+        self.bar_warning.hide()
+        box.addWidget(self.bar_warning)
         box.addLayout(details,1)
         self.progress_bar.setSizePolicy(W.QSizePolicy.Ignored,W.QSizePolicy.Fixed)
         controls = row(self.progress_bar,self.cancel_export,self.open_output)
@@ -140,6 +146,8 @@ class ExportPage:
             self.export_log.setPlainText(f"Saved to {path}\nCould not list files. {exc}")
             return
         lines = [f"Wrote {len(files)} files to {path}"]
+        if self.bar_warning.toPlainText():
+            lines.extend(self.bar_warning.toPlainText().splitlines())
         project = Path("Supporting files")/"All project images"
         lines.extend(str(p) for p in files if project not in p.parents)
         count = sum(project in p.parents for p in files)

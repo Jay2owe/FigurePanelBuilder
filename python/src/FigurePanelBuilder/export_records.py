@@ -48,6 +48,9 @@ def methods_header(result, layout, calibration, choices):
         size = calibration.get(name)
         units = f"{size[0]:g} x {size[1]:g} micrometres per pixel" if size else "uncalibrated"
         lines.append(f"{name}  {row.group}  {row.subject}  {row.section}  {units}")
+    if layout.get("omitted_bars"):
+        lines.extend(["", "SCALE BARS OMITTED"])
+        lines.extend(f"{name}  {reason}" for name,reason in layout["omitted_bars"].items())
     return "\n".join(lines+["","SUGGESTED METHODS TEXT",""])
 
 

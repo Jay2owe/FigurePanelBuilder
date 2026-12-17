@@ -950,6 +950,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.pixel.setEnabled(enabled)
         self.length_menu.setEnabled(enabled)
         design = self.arrangement(data, selected)
+        if self.allow_partial_bars:
+            design["allow_partial_bars"] = True
         self.bar_error = None
         try:
             sizes = self.pixel_sizes(selected) if enabled else None
@@ -1066,6 +1068,12 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         if page==3 and shortened:
             self.summary.setText("Labels shortened to fit. Check External labels before export.   " + self.summary.text())
         self.label_warning.setVisible(page==4 and shortened)
+        omitted = image.info.get("omitted_bars",{})
+        details = [f"{name} — {reason}" for name,reason in omitted.items()]
+        if page==3 and omitted:
+            self.summary.setText(f"Scale bars omitted for {len(omitted)} of {count} images. See Calibration.")
+        self.bar_warning.setVisible(page==4 and bool(omitted))
+        self.bar_warning.setPlainText("\n".join(["Scale bars omitted"]+details) if details else "")
         self.file_summary()
         self.status.setStyleSheet("")
         if result.settings.get("colour_copies"):

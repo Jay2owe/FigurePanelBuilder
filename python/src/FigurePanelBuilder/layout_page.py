@@ -132,6 +132,7 @@ class LayoutPage:
         self.reset_layout()
 
     def reset_layout(self):
+        self.allow_partial_bars = False
         self.free_positions, self.label_text = {}, {}
         self.headings, self.assignments, self.calibration = {}, {}, {}
         self.group_list.clear()
@@ -325,6 +326,9 @@ class LayoutPage:
                     entry.setToolTip(f"Embedded size {format_length(embedded[j-1])} µm/px")
                 grid.setItem(i,j,entry)
         box.addWidget(grid)
+        partial = W.QCheckBox("Omit scale bars on images without calibration or where the bar does not fit")
+        partial.setChecked(self.allow_partial_bars)
+        box.addWidget(partial)
         warning = label("")
         box.addWidget(warning)
 
@@ -395,6 +399,7 @@ class LayoutPage:
                     return
                 if pair:
                     values[name] = pair
+            self.allow_partial_bars = partial.isChecked()
             self.calibration = values
             self.changed()
             dialog.accept()
@@ -433,7 +438,9 @@ class LayoutPage:
                 missing.append(name)
             else:
                 values[name] = pair[0]
-        if missing:
+        if missing and self.allow_partial_bars:
+            values.update(dict.fromkeys(missing))
+        elif missing:
             more = f" and {len(missing)-1} more" if len(missing)>1 else ""
             raise ValueError(f"Missing pixel size for {missing[0]}{more}. Open Layout → Calibration or turn off Scale bar.")
         return values
