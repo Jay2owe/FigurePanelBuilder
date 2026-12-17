@@ -56,6 +56,7 @@ class Distribution:
     observed: tuple
     automatic: tuple
     domain: tuple
+    fitted: np.ndarray | None = None
 
 
 def pooled(images, j):
@@ -66,18 +67,23 @@ def pooled(images, j):
             counts += np.bincount(plane.ravel(), minlength=len(counts))
         total = counts.cumsum()
         lo, hi = np.searchsorted(total, np.ceil(total[-1]*np.array([.001,.999])))
+        levels = 65536 if any(p.itemsize==2 for p in planes) else 256
         first,last = np.flatnonzero(counts)[[0,-1]]
         if first==last:
-            first = min(first,65534)
+            first = min(first,levels-2)
             last = first+1
         if lo==hi:
             lo,hi = first,last
         # Fiji's sliders cover observed intensities, but its histogram covers
         # the detector range. Keep this distinction for 8-bit data too.
-        levels = 65536 if any(p.itemsize==2 for p in planes) else 256
         edges = np.arange(97)*levels//96
         bins = np.add.reduceat(counts[:levels],edges[:-1])
-        return Distribution(bins,(float(first),float(last)),(float(lo),float(hi)),(0.,float(levels-1)))
+        fitted = None
+        if first>0 or last<levels-1:
+            fitted = np.histogram(np.arange(first,last+1),bins=96,range=(first,last),
+                                  weights=counts[first:last+1])[0]
+        return Distribution(bins,(float(first),float(last)),(float(lo),float(hi)),
+                            (0.,float(levels-1)),fitted)
     low = min(float(p.min()) for p in planes)
     high = max(float(p.max()) for p in planes)
     if low==high:
@@ -243,6 +249,17 @@ class Picks(W.QListWidget):
         self.fit(self.count())
 
 
+class ChannelScroll(W.QScrollArea):
+    def __init__(self,owner):
+        super().__init__()
+        self.owner = owner
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        if hasattr(self.owner,"pick_view"):
+            self.owner.reveal_channel(self.owner.pick_view.currentIndex())
+
+
 class Histogram(W.QWidget):
     clicked = Signal()
 
@@ -294,7 +311,18 @@ class Rail(W.QFrame):
         title_button.clicked.connect(lambda: window.focus_pick(index))
         title_button.setToolTip("Show this channel for the current picks")
         title_button.setAccessibleName(f"Compare {title} across picks")
-        box.addWidget(title_button)
+        header = W.QHBoxLayout()
+        header.addWidget(title_button,1)
+        self.distribution = distribution
+        self.fit_histogram = W.QCheckBox("Fit")
+        self.fit_histogram.setAccessibleName(f"Fit {title} histogram to measured intensities")
+        self.fit_histogram.setToolTip("Zoom the histogram to the observed values without changing the contrast.")
+        self.fit_histogram.setVisible(distribution.fitted is not None)
+        self.fit_histogram.setChecked(distribution.fitted is not None and
+                                      self.upper-self.lower < .1*(self.domain[1]-self.domain[0]))
+        self.fit_histogram.toggled.connect(self.update_histogram)
+        header.addWidget(self.fit_histogram)
+        box.addLayout(header)
         swatch = QPixmap(14,14)
         swatch.fill(QColor(color))
         title_button.setIcon(QIcon(swatch))
@@ -330,11 +358,17 @@ class Rail(W.QFrame):
         box.addLayout(line)
         box.setSizeConstraint(W.QLayout.SetMinimumSize)
 
+    def update_histogram(self):
+        fit = self.fit_histogram.isChecked()
+        left,right = self.distribution.observed if fit else self.domain
+        self.histogram.bins = self.distribution.fitted if fit else self.distribution.bins
+        self.histogram.bounds = tuple(max(0.,min(1.,(v-left)/(right-left))) for v in self.current_bounds)
+        self.histogram.setToolTip(f"Histogram from {left:g} to {right:g}. Blue shading marks the display range.")
+        self.histogram.update()
+
     def sync(self, bounds):
         self.current_bounds = tuple(bounds)
-        left,right = self.domain
-        self.histogram.bounds = tuple(max(0.,min(1.,(v-left)/(right-left))) for v in bounds)
-        self.histogram.update()
+        self.update_histogram()
         for slider, edit, value in zip(self.sliders,self.edits,bounds):
             slider.blockSignals(True)
             slider.setValue(round((value-self.lower)/(self.upper-self.lower)*self.precision))
@@ -450,7 +484,7 @@ class ChoicePage:
         self.orientations = {}
         horizontal = W.QSplitter()
         box.addWidget(horizontal,1)
-        scroll = W.QScrollArea()
+        scroll = ChannelScroll(self)
         scroll.setWidgetResizable(True)
         scroll.setMinimumWidth(175)
         self.rail_widget = W.QWidget()

@@ -1555,6 +1555,11 @@ def test_four_channels_scroll_without_overlap(app):
         assert w.channel_scroll.verticalScrollBar().value()>0
         assert w.rails[-1].title_button.isChecked()
         assert w.visible_group.isVisible()
+        for size in [(1240,790),(895,615)]:
+            w.resize(*size)
+            app.processEvents()
+            for field in (w.rails[-1].title_button,w.rails[-1].edits[1]):
+                assert field.visibleRegion().contains(field.rect().center())
         capture(w,2)
     finally:
         w.close()
@@ -1668,7 +1673,13 @@ def test_invalid_edit_blocks_jump_then_recovers(app):
         ready(w)
         assert rail.histogram.bounds!=initial
         assert rail.sliders[1].value()==rail.precision//2
+        assert rail.fit_histogram.isChecked()
+        assert rail.histogram.bounds[1]==pytest.approx(.5,abs=.01)
+        before=rail.current_bounds
+        total=sum(rail.histogram.bins)
+        rail.fit_histogram.click()
         assert rail.histogram.bounds[1]==pytest.approx(rail.current_bounds[1]/65535)
+        assert sum(rail.histogram.bins)==total and rail.current_bounds==before
     finally:
         w.close()
 
