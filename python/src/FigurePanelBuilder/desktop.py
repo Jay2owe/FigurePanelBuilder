@@ -1065,6 +1065,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.summary.setText("Click a field to inspect its merged image.")
         elif page == 2:
             self.summary.setText(f"{count} selected across all groups   ·   {panels} output panels")
+        shortened = bool(image.info.get("shortened_labels"))
+        if page==3 and shortened:
+            self.summary.setText("Labels shortened to fit. Check External labels before export.   " + self.summary.text())
+        self.label_warning.setVisible(page==4 and shortened)
         self.file_summary()
         self.status.setStyleSheet("")
         if result.settings.get("colour_copies"):

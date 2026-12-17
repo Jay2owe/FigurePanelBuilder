@@ -882,6 +882,71 @@ def test_failed_open_disables_export(app,tmp_path):
     w.close()
 
 
+def test_long_external_labels_keep_editable_names(app,tmp_path):
+    from xml.etree import ElementTree
+    from PySide6.QtTest import QTest
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.resize(1200,800)
+        w.steps[3].click()
+        ready(w)
+        name=w.result.selected[0]
+        channel=next(iter(w.result.ranges))
+        group=w.group_name.currentText()
+        long="Long sample identifier " * 5 + "A"
+        w.rows.item(0,1).setText(long)
+        w.heading_text.selectAll()
+        QTest.keyClicks(w.heading_text,long)
+        w.label_text[channel]=long
+        w.fields["subject_rotation"].setCurrentText("Rotate left")
+        w.changed()
+        ready(w)
+        expected={("subject",name),("heading",group),("channel",channel)}
+        assert set(w.layout_image.info["shortened_labels"])==expected
+        assert "shortened" in w.summary.text()
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"fit-labels.png"))
+        editor=w.dialogs["External labels"]
+        for key in expected:
+            editor.select_text(key)
+            assert editor.text.text()==long
+        w.steps[4].click()
+        ready(w)
+        w.resize(895,615)
+        QApplication.processEvents()
+        assert w.label_warning.isVisible() and "shortened" in w.label_warning.text()
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"fit-export.png"))
+        folder=w.result.export(tmp_path/"fitted",**w.options)
+        svg=ElementTree.parse(folder/"figure.svg")
+        labels=[node.text for node in svg.iter() if node.tag.endswith("}text") and node.text]
+        assert sum(label.endswith("...") for label in labels)>=3
+        assert w.options["design"]["label_text"][channel]==long
+        assert w.options["row_labels"][name]==long
+        w.steps[3].click()
+        ready(w)
+        w.width_px.setValue(1100)
+        ready(w)
+        assert w.layout_image.info["shortened_labels"]==[]
+        assert "shortened" not in w.summary.text()
+        w.steps[4].click()
+        ready(w)
+        assert not w.label_warning.isVisible()
+        w.steps[3].click()
+        ready(w)
+        assert w.options["row_labels"][name]==long
+        w.width_px.setValue(220)
+        ready(w)
+        assert "shortened" in w.summary.text()
+        for key in ("groups","channels","subjects"):
+            w.fields[key].setChecked(False)
+        ready(w)
+        assert "shortened" not in w.summary.text()
+    finally:
+        w.close()
+
+
 def test_wrapped_labels_keep_single_edit_target(app,tmp_path):
     from xml.etree import ElementTree
     w=fpb.launch()

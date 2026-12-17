@@ -123,6 +123,8 @@ In **Scale bar**, choose a length from the menu or type a custom length in micro
 
 Choose **External labels…**, click a label in the preview and edit **Text**. **Use original** restores the subject and section for a row. The **Source** column keeps the image name. Use the separate **Show** boxes to hide group titles, column labels or row labels. Drag a channel or row label to change its distance from the image. Drag the yellow handle to resize it. You can rotate the column and row text independently. Changing a display label leaves the measurement column names intact.
 
+If a label ends in `...`, the preview and exported figure use a shortened version. Choose **External labels…** and click it to see the full text. Reduce the font size or widen the cells until the full label appears. Check that you can tell similar names apart before exporting.
+
 ### Add annotations and scale bars
 
 ![A channel name and calibrated scale bar with yellow drag handles](desktop-annotations.png)

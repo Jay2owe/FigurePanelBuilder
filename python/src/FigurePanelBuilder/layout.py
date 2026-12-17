@@ -81,7 +81,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         # Keep the native aspect ratio for the image box and its annotations.
         heights = [cell] * len(names)
         from .arrangement import arrange
-        w, h, positions, external = arrange(result, titles, captions, dict(zip(names, heights)),
+        w, h, positions, external, shortened = arrange(result, titles, captions, dict(zip(names, heights)),
                                              width, gap, design, _font)
     if type(scale) is not int or not 1 <= scale <= 4:
         raise ValueError("Choose an export scale from 1 to 4.")
@@ -131,6 +131,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             controls["labels"].append((key,bounds))
         if preview is not None:
             canvas.info["controls"] = controls
+            canvas.info["shortened_labels"] = sorted(shortened)
     for j, title in enumerate([] if design else titles):
         if font.getlength(title) > width - 4:
             raise ValueError("Shorten channel names or increase panel_width")
