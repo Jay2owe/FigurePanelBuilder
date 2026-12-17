@@ -141,7 +141,13 @@ Drag a yellow handle up or down to change the font size or bar thickness. Choose
 
 ![Width and height settings for the two selected sections](desktop-calibration.png)
 
-The demo uses 0.5 µm per pixel. For your own files check the microscope calibration. **Calibration…** lists only the selected images. Double-click a cell to edit it and choose **Apply** to save. Enter both width and height in micrometres per pixel before rotation. Blank cells use the shared pixel size or, if that is blank, embedded calibration. A quarter-turn swaps the horizontal and vertical sizes. Leave the scale bar off if the pixel size is unknown.
+In **Layout**, choose **Calibration…**. Each row represents a selected image. **Original size** shows the width × height of one pixel before rotation. The demo uses a **Shared** size of 0.5 µm per pixel.
+
+1. To use each file’s **Embedded** calibration, clear **Pixel size** in Layout and leave both cells in the row blank.
+2. For **Missing pixel size**, check the microscope settings. Double-click the width and height cells and enter both values in µm per pixel. Choose **Apply**. These **Manual** values take priority over the shared size and file metadata. If you don’t know the size, turn off **Scale bar**.
+3. After a quarter-turn, the original height sets the horizontal scale. For example, the first image below uses 0.8 µm per pixel horizontally after rotation.
+
+![The first image uses embedded calibration and the second uses manually entered dimensions](desktop-calibration-mixed.png)
 
 ## 5. Export the figure or save measurements
 

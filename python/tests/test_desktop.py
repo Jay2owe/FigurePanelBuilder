@@ -2244,6 +2244,82 @@ def test_imagej_tiff_colours_and_reserved_names(app,tmp_path):
         w.close()
 
 
+def test_mixed_calibration_sources(app):
+    from PySide6.QtCore import QTimer
+    from PySide6 import QtWidgets as W
+    from PySide6.QtTest import QTest
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        first,second=w.result.selected
+        w.base.settings["embedded_pixel_sizes_um"]={first:(.4,.8)}
+        w.orientations[first]="rotate-left"
+        w.pixel.clear()
+        ready(w)
+        assert "Missing pixel size" in w.status.text()
+        observed=[]
+        def edit():
+            dialog=app.activeModalWidget()
+            try:
+                grid=dialog.findChild(W.QTableWidget)
+                apply=next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply")
+                observed.extend(grid.item(i,3).text() for i in range(2))
+                grid.item(1,1).setText("0.25")
+                QTest.mouseClick(apply,Qt.LeftButton)
+                observed.extend([dialog.isVisible(),grid.currentColumn(),grid.item(1,3).text()])
+                grid.item(1,2).setText("0.75")
+                observed.append(grid.item(1,3).text())
+                if os.environ.get("FPB_CAPTURE"):
+                    dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"calibration-mixed.png"))
+                QTest.mouseClick(apply,Qt.LeftButton)
+            finally:
+                if dialog.isVisible():
+                    dialog.reject()
+        QTimer.singleShot(25,edit)
+        w.calibrate()
+        ready(w)
+        assert observed==["0.4 × 0.8 · Embedded","Missing pixel size",True,2,
+                          "Enter two positive sizes","0.25 × 0.75 · Manual"]
+        assert w.options["pixel_size_um"]=={first:.8,second:.25}
+        assert w.calibration=={second:(.25,.75)}
+        w.pixel.setText("0.6")
+        ready(w)
+        assert w.options["pixel_size_um"]=={first:.6,second:.25}
+        cancelled=[]
+        def cancel_edits():
+            dialog=app.activeModalWidget()
+            try:
+                grid=dialog.findChild(W.QTableWidget)
+                grid.setCurrentCell(1,2)
+                QTest.keyClick(grid,Qt.Key_F2)
+                field=grid.findChild(W.QLineEdit)
+                field.selectAll()
+                QTest.keyClicks(field,"-1")
+                QTest.keyClick(field,Qt.Key_Return)
+                QApplication.processEvents()
+                QTest.mouseClick(next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply"),Qt.LeftButton)
+                cancelled.append((grid.currentColumn(),grid.item(1,3).text()))
+                grid.item(1,1).setText("")
+                grid.item(1,2).setText("")
+                cancelled.append(grid.item(1,3).text())
+                QTest.mouseClick(next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Cancel"),Qt.LeftButton)
+            finally:
+                if dialog.isVisible():
+                    dialog.reject()
+        QTimer.singleShot(25,cancel_edits)
+        w.calibrate()
+        ready(w)
+        assert cancelled==[(2,"Enter two positive sizes"),"0.6 × 0.6 · Shared"]
+        assert w.calibration=={second:(.25,.75)}
+        w.pixel.setText("invalid")
+        ready(w)
+        assert "positive pixel size" in w.status.text()
+    finally:
+        w.close()
+
+
 def test_calibration_edits_only_selected_images(app):
     from PySide6.QtCore import QTimer
     from PySide6 import QtWidgets as W
@@ -2258,6 +2334,7 @@ def test_calibration_edits_only_selected_images(app):
             dialog = app.activeModalWidget()
             grid = dialog.findChild(W.QTableWidget)
             displayed.extend(grid.item(i,0).text() for i in range(grid.rowCount()))
+            displayed.append(grid.item(0,3).text())
             if os.environ.get("FPB_CAPTURE"):
                 dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"Calibration.png"))
             grid.item(0,1).setText("0.25")
@@ -2266,7 +2343,7 @@ def test_calibration_edits_only_selected_images(app):
         QTimer.singleShot(25,edit)
         w.calibrate()
         ready(w)
-        assert displayed==["Control / S1 — Control_S1","Treated / S2 — Treated_S2"]
+        assert displayed==["Control / S1 — Control_S1","Treated / S2 — Treated_S2","0.5 × 0.5 · Shared"]
         assert w.calibration=={"Control_S3":(1.,2.),"Control_S1":(.25,.5)}
     finally:
         w.close()

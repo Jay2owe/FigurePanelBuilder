@@ -294,19 +294,22 @@ class LayoutPage:
 
     def calibrate(self):
         from .desktop import button, cell, label, row, table
+        from .layout import format_length
         dialog = W.QDialog(self)
         dialog.setWindowTitle("Edit calibration")
-        dialog.resize(690,min(580,195+35*self.rows.rowCount()))
+        dialog.resize(805,min(580,195+35*self.rows.rowCount()))
         box = W.QVBoxLayout(dialog)
         box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank for the shared size or embedded metadata."))
-        grid = table("Selected source", "Width (µm/px)", "Height (µm/px)")
+        grid = table("Selected source", "Width (µm/px)", "Height (µm/px)", "Original size (µm/px)")
+        grid.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.Fixed)
+        grid.setColumnWidth(3,220)
         names = [self.rows.item(i,0).text() for i in range(self.rows.rowCount())]
         grid.setMinimumHeight(65+35*min(len(names),8))
         grid.setRowCount(len(names))
         grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.Stretch)
         for col in (1,2):
             grid.horizontalHeader().setSectionResizeMode(col,W.QHeaderView.Fixed)
-            grid.setColumnWidth(col,155)
+            grid.setColumnWidth(col,138)
         rows = {self.meta.item(i,0).text():i for i in range(self.meta.rowCount())}
         for i,name in enumerate(names):
             group,subject = [self.meta.item(rows[name],j).text() for j in (1,2)]
@@ -315,25 +318,59 @@ class LayoutPage:
                 entry = cell(value)
                 embedded = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
                 if embedded:
-                    entry.setToolTip(f"Embedded size {embedded[j-1]:g} µm/px")
+                    entry.setToolTip(f"Embedded size {format_length(embedded[j-1])} µm/px")
                 grid.setItem(i,j,entry)
         box.addWidget(grid)
         warning = label("")
         box.addWidget(warning)
 
+        def entered(i):
+            pair = [grid.item(i,j).text().strip() for j in (1,2)]
+            if not any(pair):
+                return None,None
+            numbers = []
+            for column,text in enumerate(pair,1):
+                try:
+                    value = float(text)
+                except ValueError:
+                    return None,column
+                if not isfinite(value) or value<=0:
+                    return None,column
+                numbers.append(value)
+            return tuple(numbers),None
+
+        def update_size(i, column):
+            if column not in (1,2):
+                return
+            pair,invalid = entered(i)
+            if invalid:
+                text = "Enter two positive sizes"
+            else:
+                try:
+                    pair,source = self.original_calibration(names[i],pair)
+                except ValueError:
+                    text = "Invalid shared size"
+                else:
+                    text = (f"{format_length(pair[0])} × {format_length(pair[1])} · {source}"
+                            if pair else "Missing pixel size")
+            grid.setItem(i,3,cell(text,False))
+            warning.clear()
+
+        for i in range(len(names)):
+            update_size(i,1)
+        grid.cellChanged.connect(update_size)
+
         def apply():
             values = {n:pair for n,pair in self.calibration.items() if n not in names}
             for i,name in enumerate(names):
-                pair = [grid.item(i,j).text().strip() for j in (1,2)]
-                if any(pair):
-                    try:
-                        numbers = tuple(map(float,pair))
-                        if not all(isfinite(x) and x>0 for x in numbers):
-                            raise ValueError
-                    except ValueError:
-                        warning.setText(f"Enter two positive pixel sizes for {name}.")
-                        return
-                    values[name] = numbers
+                pair,invalid = entered(i)
+                if invalid:
+                    warning.setText(f"Enter two positive pixel sizes for {name}.")
+                    grid.setCurrentCell(i,invalid)
+                    grid.setFocus()
+                    return
+                if pair:
+                    values[name] = pair
             self.calibration = values
             self.changed()
             dialog.accept()
@@ -341,24 +378,35 @@ class LayoutPage:
         dialog.exec()
         dialog.deleteLater()
 
+    def original_calibration(self,name,override):
+        if override:
+            return override,"Manual"
+        if self.pixel.text().strip():
+            try:
+                size = float(self.pixel.text())
+                if not isfinite(size) or size<=0:
+                    raise ValueError
+            except ValueError:
+                raise ValueError("Enter a positive pixel size in Layout.") from None
+            return (size,size),"Shared"
+        return self.base.settings.get("embedded_pixel_sizes_um",{}).get(name),"Embedded"
+
     def calibration_pair(self,name):
-        pair = self.calibration.get(name)
-        if not pair and self.pixel.text().strip():
-            size = float(self.pixel.text())
-            if not isfinite(size) or size<=0:
-                raise ValueError("Enter a positive pixel size in Layout.")
-            pair = (size,size)
-        if not pair:
-            pair = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
+        pair,_ = self.original_calibration(name,self.calibration.get(name))
         if pair and self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose"):
             return pair[::-1]
         return pair
 
     def pixel_sizes(self, selected):
         values = {}
+        missing = []
         for name in selected:
             pair = self.calibration_pair(name)
             if not pair:
-                raise ValueError(f"Set the pixel size for {name} in Layout.")
-            values[name] = pair[0]
+                missing.append(name)
+            else:
+                values[name] = pair[0]
+        if missing:
+            more = f" and {len(missing)-1} more" if len(missing)>1 else ""
+            raise ValueError(f"Missing pixel size for {missing[0]}{more}. Open Layout → Calibration or turn off Scale bar.")
         return values
