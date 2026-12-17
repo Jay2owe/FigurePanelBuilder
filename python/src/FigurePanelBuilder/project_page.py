@@ -143,7 +143,7 @@ class Projects:
                 other.resize(self.size())
                 other.project_title(candidate["_opened_name"])
                 other.restore_project(candidate,loaded)
-                show_window(other)
+                show_window(other,self)
             except Exception:
                 other.close()
                 raise

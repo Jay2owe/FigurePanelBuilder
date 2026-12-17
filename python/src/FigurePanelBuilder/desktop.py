@@ -1224,8 +1224,30 @@ def launch(source=None):
     return window
 
 
-def show_window(window):
+def window_position(screen,frame,previous=None):
+    """Keep the whole frame on the chosen screen, including negative monitor origins."""
+    def position(start,extent,size,old):
+        last = start+max(0,extent-size)
+        if old is None:
+            return (start+last)//2
+        offset = 36 if last-old>=old-start else -36
+        # Allow for the frame margin that some platforms add on move.
+        inset = min(6,(last-start)//2)
+        return max(start+inset,min(last-inset,old+offset))
+    return (position(screen.x(),screen.width(),frame.width(),previous.x() if previous else None),
+            position(screen.y(),screen.height(),frame.height(),previous.y() if previous else None))
+
+
+def show_window(window,previous=None):
     screen = window.screen().availableGeometry()
     window.resize(min(window.width(),screen.width()-40),min(window.height(),screen.height()-75))
+    titles = {editor.windowTitle() for editor in _windows}
+    title = window.windowTitle()
+    number = 1
+    while window.windowTitle() in titles:
+        number += 1
+        window.setWindowTitle(f"{title} ({number})")
     _windows.add(window)
     window.show()
+    window.move(*window_position(screen,window.frameGeometry(),
+                                 previous.frameGeometry() if previous is not None else None))
