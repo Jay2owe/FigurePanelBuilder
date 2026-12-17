@@ -173,7 +173,9 @@ class Preview(QGraphicsView):
         qt = QImage(data, image.width, image.height, image.width*3, QImage.Format_RGB888)
         self.turns.hide()
         self.scene().clear()
-        panel = self.scene().addPixmap(QPixmap.fromImage(qt.copy()))
+        pixmap = QPixmap.fromImage(qt.copy())
+        pixmap.setDevicePixelRatio(image.info.get("preview_scale",1))
+        panel = self.scene().addPixmap(pixmap)
         panel.setTransformationMode(Qt.SmoothTransformation)
         self.setSceneRect(panel.boundingRect())
         self.zoom()
@@ -1054,7 +1056,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         count = len(result.selected)
         channels = len(result.ranges)
         panels = count*(channels+int(options["merge"] and channels>1))
-        self.summary.setText(f"{count} of {len(result.images)} images   ·   {panels} panels   ·   {image.width} × {image.height} px")
+        scale = image.info.get("preview_scale",1)
+        detail = " · 2× preview" if scale==2 else ""
+        self.summary.setText(f"{count} of {len(result.images)} images · {panels} panels · {image.width//scale} × {image.height//scale} px{detail}")
         page = self.pages.currentIndex()
         if page == 0:
             name = self.focus_image.currentText()

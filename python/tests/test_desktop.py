@@ -183,6 +183,7 @@ public class Cell {
             args["width"]=args.pop("panel_width")
             canvas,svg,panels,layout=compose(w.result,**args,scale=2)
             assert canvas.size==(2*cw,2*ch)
+            np.testing.assert_array_equal(np.asarray(w.browser.layout_pixels),np.asarray(canvas))
             assert f'<image x="{x}" y="{y}" width="{r-x}" height="{b-y}"' in svg
             assert canvas.getpixel((14,14))==(0,0,0)
             assert layout["panel_width"]==220 and panels[0][0].size==((160,100),(100,160))[i]
@@ -275,6 +276,12 @@ def test_annotation_output_and_length(app,tmp_path):
         w.close()
 
 
+def test_preview_budget():
+    from FigurePanelBuilder.layout import preview_scale
+    assert preview_scale(2000,2000)==2
+    assert preview_scale(2001,2000)==1
+
+
 def test_layout_pointer_zoom_and_scale_menu(app):
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtCore import QPoint, QPointF
@@ -300,9 +307,19 @@ def test_layout_pointer_zoom_and_scale_menu(app):
         capture(w,3)
         app.processEvents()
         view=w.preview
+        pixmap=view.scene().items()[0].pixmap()
+        width,height=w.layout_image.size
+        assert pixmap.devicePixelRatio()==2
+        assert (pixmap.width(),pixmap.height())==(width*2,height*2)
+        assert (view.sceneRect().width(),view.sceneRect().height())==(width,height)
+        assert f"{width} × {height} px" in w.summary.text()
+        assert "2× preview" in w.summary.text()
         assert view.width()>.60*w.width()
         view.zoom_box.setCurrentText("200%")
         app.processEvents()
+        assert view.transform().m11()==2
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"layout-zoom.png"))
         pos=QPoint(145,120)
         before=view.mapToScene(pos)
         event=QWheelEvent(QPointF(pos),QPointF(view.viewport().mapToGlobal(pos)),

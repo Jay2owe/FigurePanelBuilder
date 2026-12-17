@@ -64,16 +64,25 @@ class Browser:
             if self.layout_key != key:
                 areas = []
                 boxes = []
-                image = compose(result, **args, preview=self.sample, areas=areas, panel_boxes=boxes)[0]
+                image = compose(result, **args, preview=self.sample, areas=areas, panel_boxes=boxes, scale=None)[0]
+                scale = image.info["preview_scale"]
+                # The editors and hit boxes use logical pixels, even at 200% zoom.
+                logical = image if scale==1 else image.resize(
+                    (image.width//scale,image.height//scale), Image.Resampling.LANCZOS)
+                logical.info.pop("preview_scale",None)
                 self.panels = boxes
-                self.layout_image, self.layout_areas, self.layout_key = image, areas, key
+                self.layout_pixels = image
+                self.layout_image, self.layout_areas, self.layout_key = logical, areas, key
             areas = self.layout_areas
-            image = self.layout_image.copy() if page == 3 else self.layout_image
+            image = self.layout_pixels.copy() if page == 3 else self.layout_image
             if page == 3:
                 draw = ImageDraw.Draw(image)
                 for name, box in areas:
                     if focus == name:
-                        draw.rectangle(box, outline='#008b91', width=max(2, args['width']//70))
+                        scale = image.info.get("preview_scale",1)
+                        x,y,r,b = box
+                        draw.rectangle((x*scale,y*scale,(r+1)*scale-1,(b+1)*scale-1),
+                                       outline='#008b91', width=scale*max(2, args['width']//70))
             return image, areas if page == 3 else []
 
         names = list(result.images)

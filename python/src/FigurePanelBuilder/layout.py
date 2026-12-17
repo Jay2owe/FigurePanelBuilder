@@ -71,6 +71,11 @@ def overview_bar(source_width, pixel_size, length_um, width, inset):
     return length if 4 <= length <= width-2*inset else None
 
 
+def preview_scale(width, height):
+    # Bound the extra backing store for large Quick grids. Exports use their own scale.
+    return 2 if width*height <= 4_000_000 else 1
+
+
 def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None, panel_boxes=None,
             scale=1, panel_sink=None, include_svg=True, checkpoint=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
@@ -106,11 +111,15 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         from .arrangement import arrange
         w, h, positions, external, shortened = arrange(result, titles, captions, dict(zip(names, heights)),
                                              width, gap, design, _font)
+    if preview is not None and scale is None:
+        scale = preview_scale(w,h)
     if type(scale) is not int or not 1 <= scale <= 4:
         raise ValueError("Choose an export scale from 1 to 4.")
     if w*h*scale*scale > 150_000_000:
         raise ValueError("Reduce the panel width or select fewer images.")
     canvas = Image.new("RGB", (w*scale,h*scale), "white")
+    if preview is not None:
+        canvas.info["preview_scale"] = scale
     draw = ImageDraw.Draw(canvas)
     svg = [f'<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" width="{w*scale/dpi}in" height="{h*scale/dpi}in" viewBox="0 0 {w} {h}">',
            '<rect width="100%" height="100%" fill="white"/>']
@@ -195,7 +204,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         if areas is not None:
             areas.append((name, (max(0,row_width-1) if design else 1, y-1, min(w-1,right), min(h-1,y+(cell if design else height)))))
         if preview is not None:
-            originals = [preview(name, k, min(width, 480)) for k in range(len(labels))]
+            originals = [preview(name, k, min(cell*scale, 960)) for k in range(len(labels))]
         layers = color_planes(originals, result.ranges.values(), rgb, merged)
         row_top = y
         for j, (title, original) in enumerate(zip(titles, layers)):
