@@ -158,7 +158,7 @@ Choose **Browse** to select a parent folder. The app creates a figure folder und
 | Save the vector figure without separate panels | Choose **SVG** alone and clear the supporting file and entire project options. No separate panels are written. |
 | Check selections and group scores | Open `Supporting files` for `selection.csv` (subjects), `section_selection.csv` (images), `group_quantification.csv` and `group_quantification.png`. Quick grid and unguided manual selection omit group comparisons. |
 | Trace sources and settings | `manifest.csv`, `measurements.csv`, `settings.json` and `Supporting files/methods.txt` |
-| Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `Supporting files/All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
+| Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `Supporting files/All project images`. Each stack has one display-adjusted RGB plane per enabled channel. For example, `WT_M01_S1_Nuclei.png` identifies the group, subject, section and channel. **Full-resolution PNGs** also saves `_Merge.png` even when the layout hides the merge. Match numbered duplicates to source files in `images.csv`. |
 
 Keep the original scans for quantitative work. Display-adjusted exports use the chosen contrast limits and colours.
 

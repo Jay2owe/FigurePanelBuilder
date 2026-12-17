@@ -1125,6 +1125,17 @@ def test_subject_export_with_repeated_sections(app,tmp_path):
         w.close()
 
 
+def test_project_names_preserve_fiji_labels_and_protect_collisions():
+    from FigurePanelBuilder.wizard_export import project_names
+    rows = [("WT","M01","S1"), ("wt","M01","S1"), ("KO/1","M02","")]
+    names = list(project_names(rows, [("Merge",3), ("A B",4), ("A/B",6)]))
+    assert names[0] == ("WT_M01_S1", ["WT_M01_S1_Merge_C3","WT_M01_S1_A_B",
+                                      "WT_M01_S1_A_B_C6","WT_M01_S1_Merge"])
+    assert names[1][0] == "wt_M01_S1_2"
+    assert names[2][0] == "KO_1_M02"
+    assert len({p.casefold() for _, channels in names for p in channels}) == 12
+
+
 def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
     from PySide6.QtTest import QTest
     import pandas as pd
@@ -1181,11 +1192,15 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         project = folder/"Supporting files"/"All project images"
         assert len(list(project.glob("*.tif")))==6
         assert len(list(project.glob("*.png")))==18
-        with tifffile.TiffFile(next(project.glob("0001_*.tif"))) as stack:
+        _, group, subject, section, _ = next(iter(w.metadata_rows()))
+        stem = "_".join(filter(None, (group, subject, section)))
+        assert pd.read_csv(project/"images.csv").prefix.iloc[0] == stem
+        assert (project/(stem+"_Merge.png")).is_file()
+        with tifffile.TiffFile(project/(stem+"_channels.tif")) as stack:
             assert stack.imagej_metadata["Labels"]==["Nuclei","Signal"]
             assert stack.imagej_metadata["channels"]==2
             assert stack.pages[0].tags["XResolution"].value==(20000,1)
-            assert np.array_equal(stack.asarray()[0],Image.open(next(project.glob("0001_*c01.png"))))
+            assert np.array_equal(stack.asarray()[0],Image.open(project/(stem+"_Nuclei.png")))
         support = folder/"Supporting files"
         chart = support/"group_quantification.png"
         with Image.open(chart) as plot:

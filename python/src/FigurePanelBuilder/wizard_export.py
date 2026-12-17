@@ -94,28 +94,57 @@ def write_channel(writer, image, labels, pixel):
                  **resolution)
 
 
-def project_images(root, result, options, choices, calibration, checkpoint, advance):
+def project_names(metadata, channels):
+    """Fiji stems, with case-insensitive collision checks across the whole folder."""
+    def safe(value):
+        return re.sub(r"[^A-Za-z0-9._-]", "_", value.strip()) or "panel"
+
+    def reserve(value, used, suffix=""):
+        name = value
+        if name.casefold() in used:
+            name += suffix
+        n = 2
+        while name.casefold() in used:
+            name = f"{value}{suffix}_{n}"
+            n += 1
+        used.add(name.casefold())
+        return name
+
+    bases, pngs = set(), set()
+    for group, subject, section in metadata:
+        stem = safe(group) + "_" + safe(subject)
+        if section.strip():
+            stem += "_" + safe(section)
+        base = reserve(stem[:115], bases)
+        merge = reserve(base + "_Merge", pngs)
+        names = [reserve(base + "_" + safe(label)[:75], pngs, f"_C{number}")
+                 for label, number in channels]
+        yield base, names + [merge]
+
+
+def project_images(root, result, options, choices, calibration, checkpoint, advance, metadata_rows):
     folder = root/"All project images"
     folder.mkdir()
     colors = [ImageColor.getrgb(c) for c in options["colors"]]
     count = len(colors)
     index = []
-    for i,(name,planes) in enumerate(result.images.items(),1):
+    labels = {row[0]:row[1:4] for row in metadata_rows}
+    channels = list(zip(result.ranges, result.settings["source_channels"], strict=True))
+    names = project_names((labels[key] for key in result.images), channels)
+    for name, planes in result.images.items():
         checkpoint()
-        safe = re.sub(r"[^A-Za-z0-9._-]","_",name)[:72]
-        base = f"{i:04}_{safe}"
+        base, pngs = next(names)
         stack = folder/(base+"_channels.tif")
         pixel = calibration.get(name)
         index.append(dict(image=name,prefix=base,width_um=pixel[0] if pixel else None,
                           height_um=pixel[1] if pixel else None))
-        merged = choices["all_png"] and options["merge"] and count>1
+        merged = choices["all_png"]
         with (tifffile.TiffWriter(stack, imagej=True) if choices["all_tiff"] else nullcontext()) as writer:
             layers = color_planes(planes,result.ranges.values(),colors,merged)
             for j, image in enumerate(layers):
                 checkpoint()
                 if choices["all_png"]:
-                    suffix = "merge" if j == count else f"c{j+1:02}"
-                    image.save(folder/f"{base}_{suffix}.png")
+                    image.save(folder/(pngs[j]+".png"))
                 if writer and j<count:
                     write_channel(writer,image,result.ranges,pixel)
         advance(f"Exported {name}")
@@ -245,11 +274,12 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         from .metadata_csv import write_labels
         if metadata_rows is None:
             metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
-            write_labels(support/"metadata.csv",metadata.itertuples(index=False,name=None))
+            metadata_rows = list(metadata.itertuples(index=False,name=None))
+            write_labels(support/"metadata.csv",metadata_rows)
         else:
             write_labels(support/"metadata.csv",metadata_rows,include_use=True)
         if entire:
-            project_images(support,result,options,choices,calibration,checkpoint,advance)
+            project_images(support,result,options,choices,calibration,checkpoint,advance,metadata_rows)
         if project is not None:
             from .projects import save_project_file
             save_project_file(root/"figure.fpb.json",project)
