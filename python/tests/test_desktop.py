@@ -1417,6 +1417,10 @@ def test_java_wizard_example(app,tmp_path):
         QTest.mouseClick(w.steps[2],Qt.LeftButton)
         shot("choose")
         assert w.tabs.count()==2
+        assert w.pick_view.y()>w.current_picks.geometry().bottom()
+        assert w.rails[0].histogram.height()>80
+        assert w.plot.height()>240
+        assert "dashed line" in w.plot_label.text()
         # Nearby points can be closer than the hit radius. Pick the nearest.
         from PySide6.QtCore import QPointF
         from types import SimpleNamespace
@@ -1426,6 +1430,13 @@ def test_java_wizard_example(app,tmp_path):
         first=list(w.cards.names)
         QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
         shot("second")
+        picks=w.current_picks
+        assert picks.item(0).text().splitlines()==["KO","M04 S1"]
+        QTest.mouseClick(picks.viewport(),Qt.LeftButton,pos=picks.visualItemRect(picks.item(0)).center())
+        ready(w)
+        assert w.tabs.currentIndex()==0 and first==list(w.cards.names)
+        QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
+        ready(w)
         assert len(first)==len(w.cards.names)==6
         assert set(first).isdisjoint(w.cards.names)
         QTest.mouseClick(w.steps[3],Qt.LeftButton)
@@ -1889,6 +1900,8 @@ def test_four_channels_scroll_without_overlap(app):
         for size in [(1240,790),(895,615)]:
             w.resize(*size)
             app.processEvents()
+            picks = w.current_picks
+            assert picks.viewport().rect().contains(picks.visualItemRect(picks.item(0)))
             for field in (w.rails[-1].title_button,w.rails[-1].edits[1]):
                 assert field.visibleRegion().contains(field.rect().center())
         capture(w,2)

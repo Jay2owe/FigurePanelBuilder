@@ -172,6 +172,10 @@ class Plot(W.QWidget):
             y = round(ymid-tick/span*dy)
             p.setPen(QPen(QColor("#65717d"),1.4,Qt.DashLine) if tick==0 else QPen(QColor("#dbe1e8")))
             p.drawLine(36,y,self.width()-4,y)
+        p.setPen(QColor("#536271"))
+        bottom = round(ymid+dy)
+        p.drawLine(36,round(ymid-dy),36,bottom)
+        p.drawLine(36,bottom,self.width()-4,bottom)
         font = p.font()
         font.setPixelSize(11)
         p.setFont(font)
@@ -235,14 +239,47 @@ class Plot(W.QWidget):
             self.picked.emit(point[0])
 
 
+class PickCard(W.QStyledItemDelegate):
+    def sizeHint(self, option, index):
+        return self.parent().gridSize()
+
+    def paint(self, painter, option, index):
+        group, _, section = index.data().partition("\n")
+        rect = option.rect.adjusted(4, 3, -4, -4)
+        painter.save()
+        painter.setClipRect(rect)
+        focused = option.state & (W.QStyle.State_Selected | W.QStyle.State_MouseOver)
+        painter.fillRect(rect, QColor("#e7f4f4" if focused else "#f8f9fa"))
+        painter.setPen(QColor("#00777c" if focused else "#c4cad0"))
+        painter.drawRect(rect.adjusted(0, 0, -1, -1))
+        content = rect.adjusted(5, 3, -5, -3)
+        painter.setPen(QColor("#213d50"))
+        for text, alignment in ((group, Qt.AlignTop | Qt.AlignLeft),
+                                (section, Qt.AlignBottom | Qt.AlignHCenter)):
+            painter.drawText(content, alignment,
+                             option.fontMetrics.elidedText(text, Qt.ElideMiddle, content.width()))
+        pad = option.fontMetrics.height()+3
+        index.data(Qt.DecorationRole).paint(painter, content.adjusted(0,pad,0,-pad),
+                                            Qt.AlignTop | Qt.AlignHCenter)
+        painter.restore()
+
+
 class Picks(W.QListWidget):
+    def __init__(self):
+        super().__init__()
+        self.setItemDelegate(PickCard(self))
+        self.setFrameShape(W.QFrame.NoFrame)
+        self.setMouseTracking(True)
+
     def fit(self,count):
         from PySide6.QtCore import QSize
         width = max(90,self.width()-self.verticalScrollBar().sizeHint().width()-6)
-        columns = max(1,min(count,width//74))
-        side = min(226,width//columns)
-        self.setIconSize(QSize(side-10,side-10))
-        self.setGridSize(QSize(side,side+48))
+        columns = max(1,min(2,count,width//74))
+        side = width//columns
+        rows = max(1,(count+columns-1)//columns)
+        height = max(70+2*self.fontMetrics().height()+20,(self.height()-6)//rows)
+        self.setIconSize(QSize(side-18,side-18))
+        self.setGridSize(QSize(side,height))
 
     def resizeEvent(self,event):
         super().resizeEvent(event)
@@ -296,6 +333,9 @@ class Histogram(W.QWidget):
 class Rail(W.QFrame):
     def __init__(self, window, index, title, color, distribution):
         super().__init__()
+        self.setObjectName("channelCard")
+        self.setStyleSheet("QFrame#channelCard { border: 1px solid #c4cad0; background: #f8f9fa; }")
+        self.setMaximumHeight(252)
         self.win,self.index = window,index
         self.lower,self.upper = distribution.observed
         self.lo,self.hi = distribution.automatic
@@ -303,7 +343,7 @@ class Rail(W.QFrame):
         if self.lo==self.hi:
             self.lo,self.hi = min(0,self.lo),max(1,self.hi)
         box = W.QVBoxLayout(self)
-        box.setContentsMargins(2,2,3,4)
+        box.setContentsMargins(5,4,5,5)
         box.setSpacing(3)
         self.title_button = title_button = W.QPushButton(title)
         title_button.setCheckable(True)
@@ -329,7 +369,7 @@ class Rail(W.QFrame):
         self.histogram = Histogram(distribution.bins)
         self.histogram.setCursor(Qt.PointingHandCursor)
         self.histogram.clicked.connect(lambda: window.focus_pick(index))
-        box.addWidget(self.histogram)
+        box.addWidget(self.histogram,1)
         self.precision = int(min(65535,max(1,self.upper-self.lower))) if self.upper.is_integer() and self.lower.is_integer() else 65535
         self.sliders = []
         self.edits = []
@@ -515,14 +555,14 @@ class ChoicePage:
         centre = W.QVBoxLayout(work)
         centre.setContentsMargins(6,0,0,0)
         centre.setSpacing(3)
-        self.plot_label = label("GROUP QUANTIFICATION    ·    Section z-scores across all groups    ·    Bars show group means")
+        self.plot_label = label("Section-level group comparison (z score)\nDots show sections, coloured bars show group means and the dashed line shows the overall mean.")
         centre.addWidget(self.plot_label)
         self.plot = Plot()
         self.plot.picked.connect(self.select_field)
         self.plot.setMaximumHeight(300)
-        centre.addWidget(self.plot,1)
+        centre.addWidget(self.plot,3)
         lower = W.QSplitter()
-        centre.addWidget(lower,3)
+        centre.addWidget(lower,5)
         main = W.QWidget()
         listing = W.QVBoxLayout(main)
         listing.setContentsMargins(0,0,4,0)
@@ -550,7 +590,7 @@ class ChoicePage:
         right = W.QVBoxLayout(strip)
         right.setContentsMargins(3,0,0,0)
         self.pick_view = combo(["Merge"])
-        right.addLayout(row(W.QLabel("Current picks"),self.pick_view))
+        right.addWidget(W.QLabel("CURRENT PICKS"))
         self.pick_view.currentIndexChanged.connect(self.show_picks)
         self.pick_view.currentIndexChanged.connect(self.reveal_channel)
         self.current_picks = Picks()
@@ -559,7 +599,8 @@ class ChoicePage:
         self.current_picks.setMovement(W.QListView.Static)
         self.current_picks.setWordWrap(True)
         self.current_picks.itemClicked.connect(self.visit_pick)
-        right.addWidget(self.current_picks)
+        right.addWidget(self.current_picks,1)
+        right.addWidget(self.pick_view)
         lower.addWidget(strip)
         lower.setSizes([740,280])
         horizontal.addWidget(work)
@@ -705,9 +746,9 @@ class ChoicePage:
             self.rails = []
             for j, title in enumerate(result.ranges):
                 rail = Rail(self,self.channel_indexes[j],title,options['colors'][j],cards.histograms[j])
-                self.rail_box.addWidget(rail)
+                self.rail_box.addWidget(rail,1)
                 self.rails.append(rail)
-            self.rail_box.addStretch()
+            self.rail_box.setAlignment(Qt.AlignTop)
             self.pick_view.blockSignals(True)
             self.pick_view.clear()
             self.pick_view.addItems(["Merge",*result.ranges])
