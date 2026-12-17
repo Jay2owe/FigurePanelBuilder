@@ -163,7 +163,7 @@ The top-level `manifest.csv` keeps the compact Python panel list and relative pa
 
 ## Save and resume a project
 
-Choose **Save project…** and give the project a new name. Use a Python project (`.fpb.json`) to save an unfinished manual selection or scale bar. You can reopen the draft and finish it before export. **Open project…** restores the channels, selections, orientations, layout and export settings. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
+Choose **Save project…** and give the project a new name. Use a Python project (`.fpb.json`) to save an unfinished manual selection or scale bar. You can reopen the draft and finish it before export. **Open project…** restores the channels, selections, orientations, layout and export settings in a separate window. Your current edits and selected step stay in the original window. You can compare the saved layout against your work in progress and close either window independently. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
 
 **Open project…** accepts Python `.fpb.json` and [Fiji](FIJI.md) `.fpb.xml` projects. Keep the source folder together with its original filenames. Save your edits under a new name. Choose **Fiji project** in the save dialog to continue in Fiji. Use original files, automatic axes, **One per group** or **Quick grid**, a Fiji palette and either maximum projection or the first slice. For manual selections, custom colours or in-memory data choose **FigurePanelBuilder project** to retain the Python settings.
 
@@ -173,7 +173,7 @@ If the original folder still exists but its contents have changed, choose **Loca
 
 ![The original image differs from the saved project. Locate original images appears beside the error.](desktop-locate-images.png)
 
-If the project uses an external measurement table, choose **Locate original CSV…** and select the unchanged table. You can cancel either picker and continue working in the current project. FigurePanelBuilder switches projects only after the source checks pass.
+If the project uses an external measurement table, choose **Locate original CSV…** and select the unchanged table. You can cancel either picker and continue working in the current project. The new window opens only after the source checks pass.
 
 Check the chosen sections and scale bars in **Layout**. Only the selected images need calibration for a scale bar. Save a new project to remember the new file locations. The old project keeps its original paths.
 
