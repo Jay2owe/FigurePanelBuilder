@@ -118,6 +118,7 @@ class Preview(QGraphicsView):
         super().__init__()
         self.setScene(QGraphicsScene(self))
         self.setDragMode(QGraphicsView.ScrollHandDrag)
+        self.setToolTip("Ctrl + mouse wheel to zoom around the pointer. Drag to pan.")
         self.factor = 0
 
     def show_image(self, image):
@@ -140,8 +141,15 @@ class Preview(QGraphicsView):
 
     def wheelEvent(self, event):
         if event.modifiers() & Qt.ControlModifier and not self.sceneRect().isEmpty():
-            self.factor = min(8,max(.05,self.transform().m11()*1.2**(event.angleDelta().y()/120)))
+            cursor = event.position().toPoint()
+            anchor = self.mapToScene(cursor)
+            scale = self.transform().m11()*1.12**(event.angleDelta().y()/120)
+            self.factor = int(min(4,max(.25,scale))*100+.5)/100
             self.zoom()
+            delta = self.mapFromScene(anchor)-cursor
+            for bar, offset in ((self.horizontalScrollBar(),delta.x()),
+                                (self.verticalScrollBar(),delta.y())):
+                bar.setValue(bar.value()+offset)
             self.zoom_box.setCurrentIndex(-1)
             self.zoom_box.setPlaceholderText(f"{self.factor:.0%}")
             event.accept()
@@ -229,6 +237,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         split.addWidget(self.pages)
         split.setSizes([785,415])
         split.setChildrenCollapsible(False)
+        self.layout_fraction = .33
+        split.splitterMoved.connect(self.track_layout_split)
         self.status = label("")
         self.back = button("Back", lambda: self.go(self.pages.currentIndex()-1))
         self.next = button("", self.forward, True)
@@ -352,7 +362,23 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.split.setSizes([max(665, self.width()-360), 330])
         else:
             self.split.insertWidget(0, self.inspector)
-            self.split.setSizes([self.width()-412, 380])
+            self.size_layout_split()
+
+    def track_layout_split(self, *_):
+        if self.pages.currentIndex()==3:
+            widths = self.split.sizes()
+            if sum(widths):
+                self.layout_fraction = widths[1]/sum(widths)
+
+    def size_layout_split(self):
+        available = self.split.width()-self.split.handleWidth()
+        width = max(380,round(available*self.layout_fraction))
+        self.split.setSizes([max(1,available-width),width])
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        if hasattr(self,"layout_fraction") and self.pages.currentIndex()==3:
+            self.size_layout_split()
 
     def toggle_fullscreen(self):
         if self.isFullScreen():
@@ -778,7 +804,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.rows.selectRow(0)
         enabled = self.show_bar.isChecked()
         self.pixel.setEnabled(enabled)
-        self.length.setEnabled(enabled)
+        self.length_menu.setEnabled(enabled)
         design = self.arrangement(data, selected)
         self.bar_error = None
         try:
@@ -876,6 +902,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.status.setText("Flattened RGB picture. Values measure display colours only. Use original images for fluorescence measurements.")
         elif result.settings.get("first_frame_only"):
             self.status.setText("Time series detected. Only the first time point is included.")
+        elif page == 3:
+            self.status.setText("Click a row to select it. Ctrl + mouse wheel to zoom. Drag to pan.")
+        elif page == 4:
+            self.status.setText("Check the figure and choose where to save it.")
         else:
             self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open an image or folder to use your data.")
 

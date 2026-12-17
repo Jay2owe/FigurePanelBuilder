@@ -68,7 +68,9 @@ The suggestion averages each subject's sections first. It ranks subjects by dist
 
 ![The complete figure changes as you adjust group rows and labels](desktop-layout.png)
 
-Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Zoom in to check detail and drag the figure to pan.
+Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
+
+In **Scale bar**, choose a length from the menu or type a custom length in micrometres. Check the calibration before exporting.
 
 ### Adjust spacing
 

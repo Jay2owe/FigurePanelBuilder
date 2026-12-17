@@ -54,6 +54,47 @@ def capture(w, page):
     w.resize(1240,790)
 
 
+def test_layout_pointer_zoom_and_scale_menu(app):
+    from PySide6.QtGui import QWheelEvent
+    from PySide6.QtCore import QPoint, QPointF
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        assert w.pages.currentIndex()==3
+        assert "Drag to pan" in w.status.text()
+        w.show_bar.setChecked(True)
+        w.length_menu.setCurrentText("25")
+        ready(w)
+        assert w.options["scale_bar_um"]==25
+        w.length_menu.setEditText("12.5")
+        ready(w)
+        assert w.options["scale_bar_um"]==12.5
+        w.show_bar.setChecked(False)
+        ready(w)
+        assert not w.length_menu.isEnabled()
+        w.show_bar.setChecked(True)
+        ready(w)
+        capture(w,3)
+        app.processEvents()
+        view=w.preview
+        assert view.width()>.60*w.width()
+        view.zoom_box.setCurrentText("200%")
+        app.processEvents()
+        pos=QPoint(145,120)
+        before=view.mapToScene(pos)
+        event=QWheelEvent(QPointF(pos),QPointF(view.viewport().mapToGlobal(pos)),
+                           QPoint(),QPoint(0,120),Qt.NoButton,Qt.ControlModifier,
+                           Qt.NoScrollPhase,False)
+        app.sendEvent(view.viewport(),event)
+        app.processEvents()
+        assert view.factor==2.24
+        assert (view.mapToScene(pos)-before).manhattanLength()<1
+    finally:
+        w.close()
+
+
 def test_preview_follows_real_clicks(app):
     from PySide6.QtTest import QTest
     from PySide6.QtCore import QPointF

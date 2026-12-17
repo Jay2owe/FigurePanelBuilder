@@ -191,7 +191,7 @@ class Editor(W.QDialog):
             owner.show_bar.toggled.connect(bar.setChecked)
             bar.setChecked(owner.show_bar.isChecked())
             self.form.addRow(bar)
-            lengths = combo(["1","2","5","10","20","50","100","200","500"])
+            lengths = combo(["1","2","5","10","20","25","50","100","200","500"])
             lengths.setEditable(True)
             lengths.setCurrentText(owner.length.text())
             lengths.currentTextChanged.connect(owner.length.setText)
