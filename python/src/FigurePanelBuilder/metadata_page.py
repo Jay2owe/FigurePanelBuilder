@@ -232,15 +232,22 @@ class MetadataPage:
         names = self.included_names()
         groups = set()
         subjects = set()
+        unassigned = 0
         for i in range(self.meta.rowCount()):
             if self.meta.item(i,4).checkState() == Qt.Checked:
                 group = self.meta.item(i,1).text().strip()
-                groups.add(group)
-                subjects.add((group,self.meta.item(i,2).text().strip()))
+                subject = self.meta.item(i,2).text().strip()
+                if group:
+                    groups.add(group)
+                if subject:
+                    subjects.add((group,subject))
+                if not group or not subject:
+                    unassigned += 1
         def count(number,noun):
             return f"{number} {noun}" + ("s" if number!=1 else "")
         self.image_count.setText(f"{len(names)} of {count(self.meta.rowCount(),'image')}   ·   "
-                                 f"{count(len(groups),'group')}   ·   {count(len(subjects),'subject')}")
+                                 f"{count(len(groups),'group')}   ·   {count(len(subjects),'subject')}   ·   "
+                                 f"{unassigned} unassigned")
 
     def included_names(self):
         return [self.meta.item(i,0).text() for i in range(self.meta.rowCount())

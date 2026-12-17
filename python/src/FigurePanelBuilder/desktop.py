@@ -419,6 +419,47 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.debounce.stop()
             self.pending = True if self.job else False
 
+    def apply_projection(self, *_):
+        if self.updating or self.base is None or self.load_failed:
+            return
+        if self.job:
+            if not self.job[2]:
+                self.pending_projection = True
+            return
+        if self.active_input[0]!=self.axes.currentText():
+            self.error("Reload the images after changing their axes.")
+            return
+        index = self.projection.currentIndex()
+        if index==self.active_input[1]:
+            if self.result is None:
+                self.refresh()
+            return
+        from .project_page import PROJECTIONS
+        source = self.source
+        names = tuple(self.base.images)
+        axes = self.active_input[0]
+        recursive = self.recursive.isChecked()
+        state = self.project_state()
+        # Preserve channel edits made immediately before choosing the projection.
+        state["options"] = dict(state["options"],merge=self.merge.isChecked())
+        self.debounce.stop()
+
+        def read():
+            return _analyze(demo() if source is None else source, recursive=recursive,
+                            axes=None if source is None or axes=="Auto" else axes,
+                            channels=["Nuclei","Signal"] if source is None else None,
+                            source_names=names, desktop=True, percentiles=(0,100),
+                            projection=PROJECTIONS[index])
+
+        def accept(result):
+            if tuple(result.images)!=names or len(result.ranges)!=len(self.base.ranges):
+                raise ValueError("The source images or channels changed. Reload them on Images.")
+            self.reload_state = state
+            self.loaded(source,True,result)
+
+        self.projection_in_progress = True
+        self.start(read,accept,"Applying depth projection…")
+
     def reload(self):
         if self.job:
             return
@@ -583,12 +624,14 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.refresh()
 
     def color(self,j,value):
-        swatch = button("",partial(self.pick_color,j))
+        swatch = self.channels.cellWidget(j,3)
+        if swatch is None:
+            swatch = button("",partial(self.pick_color,j))
+            self.channels.setCellWidget(j,3,swatch)
         swatch.setProperty("rgb",value)
         swatch.setToolTip(value)
         swatch.setAccessibleName("Change channel colour")
         swatch.setStyleSheet(f"background:{value}; margin:4px 9px; padding:0; min-height:12px;")
-        self.channels.setCellWidget(j,3,swatch)
         self.sync_palette(j,value)
 
     def pick_color(self,j):
@@ -837,6 +880,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             return
         self.updating = True
         try:
+            if self.pages.currentIndex()==0:
+                self.update_counts()
             if self.result is None:
                 result,options = self.snapshot()
             else:
@@ -876,6 +921,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 if dialog.isVisible():
                     dialog.refresh(self.layout_image)
         self.draw(result, options, image)
+        if getattr(self,"projection_warning",None):
+            self.error(self.projection_warning)
+            self.projection_warning = None
         requested, self.export_request = self.export_request, None
         if requested and requested == self.destination.text().strip() and page == 4:
             self.export()
@@ -936,6 +984,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             step.setEnabled(True)
         self.back.setEnabled(self.pages.currentIndex()>0)
         self.next.setEnabled(True)
+        if getattr(self,"pending_projection",False) and not locked:
+            self.pending_projection = False
+            self.pending = False
+            self.apply_projection()
+            return
+        projecting = getattr(self,"projection_in_progress",False)
+        self.projection_in_progress = False
         if self.pending and not locked:
             self.pending = False
             self.refresh()
@@ -945,6 +1000,16 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             if locked or not self.debounce.isActive():
                 done(value)
         except Exception as e:
+            if projecting:
+                self.updating = True
+                self.projection.setCurrentIndex(self.active_input[1])
+                self.updating = False
+                self.projection_warning = f"Could not apply this projection. {e}"
+                self.refresh()
+                if not self.job:
+                    self.error(self.projection_warning)
+                    self.projection_warning = None
+                return
             if self.cancelling:
                 self.finish_export(True)
             if self.load_failed:

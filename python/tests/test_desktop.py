@@ -256,6 +256,86 @@ def test_grouped_metadata_and_channels(app,tmp_path):
     w.close()
 
 
+def test_automatic_depth_change(app,tmp_path,monkeypatch):
+    from PySide6.QtTest import QTest
+    from FigurePanelBuilder import desktop
+    path=tmp_path/"planes.tif"
+    stack=np.arange(3*2*20*30,dtype=np.uint16).reshape(3,2,20,30)
+    tifffile.imwrite(path,stack,metadata={"axes":"ZCYX"},photometric="minisblack")
+    w=fpb.launch(path)
+    try:
+        ready(w)
+        w.steps[1].click()
+        ready(w)
+        w.channels.item(0,0).setText("DNA")
+        w.channels.cellWidget(0,5).setCurrentText("Red")
+        w.move_channel(0,1)
+        w.merge.setChecked(False)
+        QTest.keyClick(w.projection,Qt.Key_End)
+        ready(w)
+        assert w.projection.currentText()=="First slice"
+        assert w.pages.currentIndex()==1
+        assert w.result.settings["projection"]=="first",w.status.text()
+        assert list(w.result.ranges)==["C2","DNA"]
+        assert not w.merge.isChecked()
+        assert w.channels.cellWidget(0,5).currentText()=="Red"
+        np.testing.assert_array_equal(next(iter(w.result.images.values())),stack[0,::-1])
+        capture(w,1)
+        from PySide6.QtWidgets import QPushButton
+        app.processEvents()
+        visible=[b for b in w.channels.findChildren(QPushButton) if b.property("rgb") and b.isVisible()]
+        assert len(visible)==2
+        for row in range(2):
+            swatch=w.channels.cellWidget(row,3)
+            assert swatch in visible
+            assert swatch.geometry().left()==w.channels.columnViewportPosition(3)
+            assert swatch.geometry().top()==w.channels.rowViewportPosition(row)
+        old=w.base
+        def fail(*args,**kwargs):
+            raise OSError("Source unavailable")
+        monkeypatch.setattr(desktop,"_analyze",fail)
+        QTest.keyClick(w.projection,Qt.Key_Home)
+        ready(w)
+        assert w.base is old
+        assert w.projection.currentText()=="First slice"
+        assert w.result.settings["projection"]=="first"
+        assert "Source unavailable" in w.status.text()
+    finally:
+        w.close()
+
+
+def test_group_summary_after_batched_labels(app):
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.updating=True
+        for i in range(w.meta.rowCount()):
+            w.meta.item(i,1).setText("A" if i<4 else "B")
+            w.meta.item(i,2).setText(str(i))
+        w.meta.item(0,1).setText("")
+        w.meta.item(1,2).setText("  ")
+        w.meta.item(2,4).setCheckState(Qt.Unchecked)
+        w.updating=False
+        w.refresh()
+        ready(w)
+        text=w.image_count.text()
+        assert all(t in text for t in ("5 of 6 images","2 groups","4 subjects","2 unassigned")),text
+        w.meta.item(0,1).setText("A")
+        w.meta.item(1,2).setText("1")
+        ready(w)
+        assert "0 unassigned" in w.image_count.text()
+        w.load(None)
+        ready(w)
+        capture(w,0)
+        capture(w,1)
+        if os.environ.get("FPB_CAPTURE"):
+            folder=Path(os.environ["FPB_CAPTURE"])
+            for step in (1,2):
+                (folder/f"demo-{step}.png").write_bytes((folder/f"step{step}-1240.png").read_bytes())
+    finally:
+        w.close()
+
+
 def test_real_stack(app,tmp_path):
     path=tmp_path/"sample.tif"
     tifffile.imwrite(path,np.arange(200,dtype=np.uint16).reshape(2,10,10),metadata={"axes":"ZYX"})

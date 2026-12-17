@@ -75,7 +75,8 @@ class ChannelPage:
         self.merge.toggled.connect(self.changed)
         self.projection.addItems(["Maximum projection","Mean","Sum","First slice"])
         self.projection.currentIndexChanged.connect(self.source_changed)
-        depth = row(W.QLabel("Z handling"), self.projection, button("Apply projection", self.reload), self.merge)
+        self.projection.activated.connect(self.apply_projection)
+        depth = row(W.QLabel("Z handling"), self.projection, self.merge)
         depth.addStretch()
         box.addLayout(depth)
         self.stat_source = combo(["Built-in brightest 1%", "Numeric CSV column"])
@@ -114,6 +115,12 @@ class ChannelPage:
     def init_channels(self, saved=None):
         from .desktop import cell, button, combo
         names = list(self.base.ranges)
+        # Qt defers deletion of replaced cell widgets until the next event loop.
+        for i in range(self.channels.rowCount()):
+            for col in (3,5,6):
+                old = self.channels.cellWidget(i,col)
+                if old is not None:
+                    old.hide()
         self.channels.setRowCount(0)
         self.channels.setRowCount(len(names))
         self.detected.setText(f"Detected {len(names)} channel{'s' if len(names)!=1 else ''} in the first image")
