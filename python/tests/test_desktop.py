@@ -1434,6 +1434,55 @@ def test_new_source_restores_fiji_defaults(app):
         w.close()
 
 
+def test_group_recovery_and_rapid_steps(app):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QLineEdit
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.resize(895,615)
+        w.meta.item(0,1).setText("control")
+        QTest.mouseClick(w.steps[2], Qt.LeftButton)
+        ready(w)
+        assert w.pages.currentIndex()==0 and w.group_recovery.isVisible()
+        assert "capitalisation" in w.status.text()
+        assert w.meta.item(1,1).data(Qt.BackgroundRole) is not None
+        if os.getenv("FPB_CAPTURE"):
+            w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"group-recovery.png"))
+        QTest.mouseClick(w.edit_groups, Qt.LeftButton)
+        editor = QApplication.focusWidget()
+        assert isinstance(editor,QLineEdit)
+        editor.selectAll()
+        QTest.keyClicks(editor,"Control")
+        QTest.keyClick(editor,Qt.Key_Return)
+        ready(w)
+        assert not w.group_recovery.isVisible()
+        w.meta.item(0,2).setText("")
+        w.meta.item(1,3).setText("A")
+        w.meta.item(5,4).setCheckState(Qt.Unchecked)
+        QTest.mouseClick(w.one_group,Qt.LeftButton)
+        ready(w)
+        assert w.meta.item(0,2).text()=="Control_S1"
+        assert w.meta.item(1,3).text()=="A"
+        assert w.meta.item(5,1).text()=="Treated"
+        assert w.meta.item(5,4).checkState()==Qt.Unchecked
+        assert not w.group_recovery.isVisible()
+        for last in (2,4,1,3,0):
+            for index in (1,2,3,4,0,last):
+                QTest.mouseClick(w.steps[index], Qt.LeftButton)
+                QApplication.processEvents()
+                assert w.pages.currentIndex()==index, w.status.text()
+                assert w.pages.currentWidget().isVisible()
+                assert [i for i,b in enumerate(w.steps) if b.isChecked()]==[index]
+            ready(w)
+            assert w.displayed_page==last, w.status.text()
+            assert w.tabs.count()==1 and w.tabs.tabText(0)=="All images"
+            if last==2:
+                assert w.grid.rowCount()==5
+    finally:
+        w.close()
+
+
 def test_invalid_edit_blocks_jump_then_recovers(app):
     from PySide6.QtTest import QTest
     w = fpb.launch()

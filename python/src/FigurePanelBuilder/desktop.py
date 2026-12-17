@@ -365,9 +365,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 if not included:
                     raise ValueError("Tick at least one source in Images.")
                 if not self.grid_groups:
-                    for row,name in enumerate(self.base.images):
-                        if name in included and any(not self.meta.item(row,j).text().strip() for j in (1,2)):
-                            raise ValueError("Enter a group and subject for each image.")
+                    problem = self.check_groups()
+                    if problem:
+                        raise ValueError(problem)
                 if index>=2:
                     self.updating = True
                     try:
@@ -823,6 +823,10 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         included = set(self.included_names())
         if not included:
             raise ValueError("Tick at least one source in Images.")
+        if not self.grid_groups:
+            problem = self.check_groups()
+            if problem:
+                raise ValueError(problem)
         data = self.base.measurements.copy()
         data["section"] = ""
         for i,name in enumerate(self.base.images):

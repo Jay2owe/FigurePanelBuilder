@@ -4,7 +4,8 @@ from pathlib import Path
 import re
 
 from PySide6 import QtWidgets as W
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QSignalBlocker
+from PySide6.QtGui import QColor
 
 from .sources import SUFFIXES
 
@@ -122,6 +123,19 @@ class MetadataPage:
         box.addLayout(self.token_box)
         self.image_count = label("")
         box.addWidget(self.image_count)
+        self.group_recovery = W.QWidget()
+        recovery = W.QHBoxLayout(self.group_recovery)
+        recovery.setContentsMargins(0,0,0,0)
+        self.group_warning = W.QLabel()
+        self.group_warning.setWordWrap(True)
+        self.group_warning.setStyleSheet("color: #943616")
+        self.edit_groups = button("Edit groups", self.edit_problem)
+        self.one_group = button("Use all images as one group", self.use_one_group)
+        recovery.addWidget(self.group_warning, 1)
+        recovery.addWidget(self.edit_groups)
+        recovery.addWidget(self.one_group)
+        self.group_recovery.hide()
+        box.addWidget(self.group_recovery)
         # Keep the original programmatic indexes for existing Python launchers.
         self.meta = table("File", "Group", "Subject", "Section", "Use")
         header = self.meta.horizontalHeader()
@@ -230,7 +244,51 @@ class MetadataPage:
         self.update_counts()
         self.changed()
 
+    def check_groups(self):
+        labels = {}
+        variants = {}
+        for i in range(self.meta.rowCount()):
+            if self.meta.item(i,4).checkState() == Qt.Checked:
+                group, subject = (self.meta.item(i,j).text().strip() for j in (1,2))
+                labels[i] = (group, subject)
+                variants.setdefault(group.lower(), set()).add(group)
+        conflicts = {g for values in variants.values() if len(values)>1 for g in values}
+        missing = any(not g or not s for g,s in labels.values())
+        message = ("Enter a group and subject for each image." if missing else
+                   "Group names differ only by capitalisation. Use consistent spelling." if conflicts else "")
+        self.first_problem = None
+        with QSignalBlocker(self.meta):
+            for i in range(self.meta.rowCount()):
+                for j in (1,2):
+                    bad = i in labels and (not labels[i][j-1] or (j==1 and labels[i][0] in conflicts))
+                    item = self.meta.item(i,j)
+                    if bad and self.first_problem is None:
+                        self.first_problem = item
+                    item.setData(Qt.BackgroundRole, QColor("#ffe2b8") if bad else None)
+        self.group_warning.setText("One group relabels included images and keeps existing subject and section labels.")
+        self.group_recovery.setVisible(bool(message))
+        return message
+
+    def edit_problem(self):
+        if self.first_problem is not None:
+            self.meta.setCurrentItem(self.first_problem)
+            self.meta.scrollToItem(self.first_problem)
+            self.meta.editItem(self.first_problem)
+
+    def use_one_group(self):
+        with QSignalBlocker(self.meta):
+            for i in range(self.meta.rowCount()):
+                if self.meta.item(i,4).checkState() != Qt.Checked:
+                    continue
+                self.meta.item(i,1).setText("All images")
+                subject = self.meta.item(i,2)
+                if not subject.text().strip():
+                    subject.setText(image_stem(self.meta.item(i,0).text()))
+        self.overrides.clear()
+        self.metadata_changed()
+
     def update_counts(self):
+        self.check_groups()
         names = self.included_names()
         groups = set()
         subjects = set()
