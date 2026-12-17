@@ -60,7 +60,7 @@ After measuring the practice images in PyFLASH, open **Results → Open FigurePa
 
 The chooser uses one count per field and ranks animals by how close their average count is to the group mean. The images still show the whole field, even if you counted inside a region. Use **None** in the PyFLASH chooser to start with no suggestions and pick sections yourself.
 
-Choose **Save project...** and use the Python project format to keep the measurement values with your selections. To reopen it, send the same images from PyFLASH and use **Open project...** in this window. Keep the source PyFLASH project too. The saved figure settings do not contain the pixels.
+Choose **Export → Build figure**. When working with images sent from PyFLASH or Python arrays, the export includes an editable `figure.fpb.json` project. To reopen it, send the same images and choose **Open project...** in FigurePanelBuilder. Keep the source images because the settings contain no pixels. To keep a draft before export, choose **Save project...**.
 
 ## 3. Compare sections and choose the images to show
 
@@ -135,7 +135,7 @@ Choose **Browse** to select a parent folder. The app creates a figure folder und
 | --- | --- |
 | Review the assembled figure | PNG or TIFF |
 | Edit text and scale bars alongside embedded images | SVG |
-| Reuse individual display-adjusted panels | Choose **PNG** and **Individual panels**. Each enabled channel and any merge gets a separate full-resolution PNG in `Supporting files/panels`. |
+| Reuse individual display-adjusted panels | Choose **PNG** and **Individual panels**. Find each channel and merge in `Supporting files/panels`. For images sent from PyFLASH, open `Individual Images` and choose a condition folder instead. |
 | Open the chosen images as stacks in Fiji | Choose **TIFF** and **Individual panels**. Open a file such as `panels/r001_channels.tif` in Fiji. Move the channel slider to switch between channels. Each stack keeps the image calibration when available and excludes the merge. The values are display-adjusted RGB. |
 | Save the vector figure without separate panels | Choose **SVG** alone and clear the supporting file and entire project options. No separate panels are written. |
 | Check selections and group scores | Open `Supporting files` for `selection.csv` (subjects), `section_selection.csv` (images), `group_quantification.csv` and `group_quantification.png`. Quick grid and unguided manual selection omit group comparisons. |
