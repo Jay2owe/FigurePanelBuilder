@@ -143,6 +143,8 @@ Drag a yellow handle up or down to change the font size or bar thickness. Choose
 
 In **Layout**, choose **Calibration…**. Each row represents a selected image. **Original size** shows the width × height of one pixel before rotation. The demo uses a **Shared** size of 0.5 µm per pixel.
 
+**Bar width** shows the length in overview pixels after rotation, before export scaling. **Needs size** means the source has no calibration. **Does not fit** means the bar would be shorter than four pixels or extend into the margins. Adjust the bar length or cell size in Layout, then check the label in the preview.
+
 1. To use each file’s **Embedded** calibration, clear **Pixel size** in Layout and leave both cells in the row blank.
 2. For **Missing pixel size**, check the microscope settings. Double-click the width and height cells and enter both values in µm per pixel. Choose **Apply**. These **Manual** values take priority over the shared size and file metadata. If you don’t know the size, turn off **Scale bar**.
 3. After a quarter-turn, the original height sets the horizontal scale. For example, the first image below uses 0.8 µm per pixel horizontally after rotation.

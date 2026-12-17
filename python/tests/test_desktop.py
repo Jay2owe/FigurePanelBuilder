@@ -2244,6 +2244,15 @@ def test_imagej_tiff_colours_and_reserved_names(app,tmp_path):
         w.close()
 
 
+def test_overview_scale_bar_boundaries():
+    from FigurePanelBuilder.layout import overview_bar, overview_geometry
+    assert overview_geometry((400,200),200,18)==(100,200,.6,5)
+    assert overview_bar(200,.5,3.49,100,5) is None
+    assert overview_bar(200,.5,3.5,100,5)==4
+    assert overview_bar(200,.5,90,100,5)==90
+    assert overview_bar(200,.5,90.5,100,5) is None
+
+
 def test_mixed_calibration_sources(app):
     from PySide6.QtCore import QTimer
     from PySide6 import QtWidgets as W
@@ -2266,6 +2275,11 @@ def test_mixed_calibration_sources(app):
                 grid=dialog.findChild(W.QTableWidget)
                 apply=next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply")
                 observed.extend(grid.item(i,3).text() for i in range(2))
+                observed.extend(grid.item(i,4).text() for i in range(2))
+                grid.item(1,1).setText("0.001")
+                grid.item(1,2).setText("0.75")
+                observed.append(grid.item(1,4).text())
+                grid.item(1,2).setText("")
                 grid.item(1,1).setText("0.25")
                 QTest.mouseClick(apply,Qt.LeftButton)
                 observed.extend([dialog.isVisible(),grid.currentColumn(),grid.item(1,3).text()])
@@ -2280,7 +2294,7 @@ def test_mixed_calibration_sources(app):
         QTimer.singleShot(25,edit)
         w.calibrate()
         ready(w)
-        assert observed==["0.4 × 0.8 · Embedded","Missing pixel size",True,2,
+        assert observed==["0.4 × 0.8 · Embedded","Missing pixel size","17 px","Needs size","Does not fit",True,2,
                           "Enter two positive sizes","0.25 × 0.75 · Manual"]
         assert w.options["pixel_size_um"]=={first:.8,second:.25}
         assert w.calibration=={second:(.25,.75)}

@@ -294,26 +294,30 @@ class LayoutPage:
 
     def calibrate(self):
         from .desktop import button, cell, label, row, table
-        from .layout import format_length
+        from .layout import format_length, overview_geometry, overview_bar
         dialog = W.QDialog(self)
         dialog.setWindowTitle("Edit calibration")
-        dialog.resize(805,min(580,195+35*self.rows.rowCount()))
+        dialog.resize(min(960,self.screen().availableGeometry().width()-40),min(580,195+35*self.rows.rowCount()))
         box = W.QVBoxLayout(dialog)
         box.addWidget(label("Original pixels in µm before rotation. Leave both cells blank for the shared size or embedded metadata."))
-        grid = table("Selected source", "Width (µm/px)", "Height (µm/px)", "Original size (µm/px)")
+        grid = table("Selected source", "Width (µm/px)", "Height (µm/px)", "Original size (µm/px)", "Bar width")
+        grid.horizontalHeader().setSectionResizeMode(4,W.QHeaderView.Fixed)
+        grid.setColumnWidth(4,106)
         grid.horizontalHeader().setSectionResizeMode(3,W.QHeaderView.Fixed)
-        grid.setColumnWidth(3,220)
+        grid.setColumnWidth(3,190)
         names = [self.rows.item(i,0).text() for i in range(self.rows.rowCount())]
         grid.setMinimumHeight(65+35*min(len(names),8))
         grid.setRowCount(len(names))
         grid.horizontalHeader().setSectionResizeMode(0,W.QHeaderView.Stretch)
         for col in (1,2):
             grid.horizontalHeader().setSectionResizeMode(col,W.QHeaderView.Fixed)
-            grid.setColumnWidth(col,138)
+            grid.setColumnWidth(col,114)
         rows = {self.meta.item(i,0).text():i for i in range(self.meta.rowCount())}
         for i,name in enumerate(names):
             group,subject = [self.meta.item(rows[name],j).text() for j in (1,2)]
-            grid.setItem(i,0,cell(f"{group} / {subject} — {name}",False))
+            source = cell(f"{group} / {subject} — {name}",False)
+            source.setToolTip(source.text())
+            grid.setItem(i,0,source)
             for j,value in enumerate(self.calibration.get(name,("","")),1):
                 entry = cell(value)
                 embedded = self.base.settings.get("embedded_pixel_sizes_um",{}).get(name)
@@ -339,6 +343,24 @@ class LayoutPage:
                 numbers.append(value)
             return tuple(numbers),None
 
+        def bar_width(name,pair):
+            if not self.show_bar.isChecked():
+                return "Off"
+            if not pair:
+                return "Needs size"
+            try:
+                length = float(self.length.text())
+                if not isfinite(length) or length<=0:
+                    raise ValueError
+            except ValueError:
+                return "Check length"
+            shape = self.base.images[name].shape[-2:]
+            if self.swaps_axes(name):
+                shape,pair = shape[::-1],pair[::-1]
+            width,_,_,inset = overview_geometry(shape,self.width_px.value(),self.fields["annotation_size"].value())
+            pixels = overview_bar(shape[1],pair[0],length,width,inset)
+            return f"{pixels} px" if pixels is not None else "Does not fit"
+
         def update_size(i, column):
             if column not in (1,2):
                 return
@@ -349,11 +371,13 @@ class LayoutPage:
                 try:
                     pair,source = self.original_calibration(names[i],pair)
                 except ValueError:
+                    pair = None
                     text = "Invalid shared size"
                 else:
                     text = (f"{format_length(pair[0])} × {format_length(pair[1])} · {source}"
                             if pair else "Missing pixel size")
             grid.setItem(i,3,cell(text,False))
+            grid.setItem(i,4,cell(bar_width(names[i],None if invalid else pair),False))
             warning.clear()
 
         for i in range(len(names)):
@@ -391,9 +415,12 @@ class LayoutPage:
             return (size,size),"Shared"
         return self.base.settings.get("embedded_pixel_sizes_um",{}).get(name),"Embedded"
 
+    def swaps_axes(self,name):
+        return self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose")
+
     def calibration_pair(self,name):
         pair,_ = self.original_calibration(name,self.calibration.get(name))
-        if pair and self.orientations.get(name) in ("rotate-left","rotate-right","transpose","anti-transpose"):
+        if pair and self.swaps_axes(name):
             return pair[::-1]
         return pair
 

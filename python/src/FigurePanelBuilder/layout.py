@@ -53,6 +53,24 @@ def color_planes(originals, ranges, rgb, merged):
         yield Image.fromarray(total.astype("uint8"))
 
 
+def overview_geometry(shape, cell, font_size):
+    """Image bounds, label scale and inset in the square overview cell."""
+    h,w = shape
+    factor = cell / max(w,h)
+    width = max(1,int(w*factor+.5))
+    height = max(1,int(h*factor+.5))
+    style = min(1.,max(.6,width/w))
+    return width,height,style,int(max(8,font_size//2)*style+.5)
+
+
+def overview_bar(source_width, pixel_size, length_um, width, inset):
+    pixels = width * length_um / (pixel_size * source_width)
+    if not math.isfinite(pixels) or pixels > width:
+        return None
+    length = int(pixels+.5)
+    return length if 4 <= length <= width-2*inset else None
+
+
 def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi, row_labels=None, *, design=None, preview=None, areas=None, panel_boxes=None,
             scale=1, panel_sink=None, include_svg=True, checkpoint=None):
     for key, value, minimum in (("panel_width", width, 96), ("gap", gap, 0), ("dpi", dpi, 1)):
@@ -146,14 +164,8 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
     for i, (name, height) in enumerate(zip(names, heights)):
         if design:
             row_width, y, right = positions[name]
-            source_h, source_w = result.images[name].shape[-2:]
-            factor = cell / max(source_w, source_h)
-            # Match Fiji overview scaling on reduction. Cap magnification to keep
-            # labels readable on small crops without covering the image.
-            style = min(1., max(.6, int(source_w*factor+.5)/source_w))
-            inset_px = int(max(8,design["annotation_size"]//2)*style+.5)
-            width = max(1, int(source_w * factor + .5))
-            height = max(1, int(source_h * factor + .5))
+            width,height,style,inset_px = overview_geometry(
+                result.images[name].shape[-2:],cell,design["annotation_size"])
         else:
             right = w-2
             text(margin, y + height//2, captions[name])
@@ -166,9 +178,13 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         if scale_bar_um is not None:
             if px is None or not math.isfinite(scale_bar_um) or scale_bar_um <= 0:
                 raise ValueError("Scale bars require positive scale_bar_um and pixel_size_um")
-            pixels = width * scale_bar_um / (px * originals.shape[2])
-            length = int(pixels+.5) if design else round(pixels)
-            if not 1 <= length <= width - 24 or height < 55:
+            if design:
+                length = overview_bar(originals.shape[2],px,scale_bar_um,width,inset_px)
+                if length is None:
+                    raise ValueError(f"Scale bar does not fit {name}. Check Layout → Calibration.")
+            else:
+                length = round(width * scale_bar_um / (px * originals.shape[2]))
+            if not design and (not 1 <= length <= width - 24 or height < 55):
                 raise ValueError(f"Scale bar does not fit {name}")
         if areas is not None:
             areas.append((name, (max(0,row_width-1) if design else 1, y-1, min(w-1,right), min(h-1,y+(cell if design else height)))))
