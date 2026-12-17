@@ -405,7 +405,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.inspector.setVisible(self.pages.currentIndex() not in (2,4) and (not early or self.inspect.isChecked()))
         self.range_controls.setVisible(self.inspect.isChecked())
         for j in (1,2):
-            self.channels.setColumnHidden(j, not self.inspect.isChecked())
+            self.channels.setColumnHidden(j, True)
         if early:
             self.split.insertWidget(0, self.pages)
             self.split.setSizes([max(665, self.width()-360), 330])
@@ -708,7 +708,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def adjust_limit(self, column, position):
         if self.updating or self.base is None or not hasattr(self, "slider_scale"):
             return
-        row = max(0, self.channels.currentRow())
+        row = self.inspected_channel(self.channels.currentRow())
+        if row<0 or row!=self.slider_channel:
+            return
         start, step = self.slider_scale
         other = self.sliders[2-column].value()
         value = min(position, other-1) if column == 1 else max(position, other+1)
@@ -719,6 +721,16 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.channels.item(row, column).setText(f"{start + step*value:.12g}")
 
     def sync_limits(self, row):
+        row=self.inspected_channel(row)
+        self.range_controls.setEnabled(row>=0)
+        self.slider_channel=row
+        for i,edit in enumerate(self.limit_edits,1):
+            text=self.channels.item(row,i).text() if row>=0 else ""
+            if edit.text()!=text:
+                edit.setText(text)
+        if row<0:
+            self.contrast_title.setText("Enable a channel to adjust its display.")
+            return
         lo, hi = list(self.base.ranges.values())[row]
         low, high = [float(self.channels.item(row,c).text()) for c in (1,2)]
         start = min(0, lo, low)
@@ -955,6 +967,17 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         try:
             if self.pages.currentIndex()==0:
                 self.update_counts()
+            if self.pages.currentIndex()==1 and self.inspected_channel(self.channels.currentRow())<0:
+                self.sync_limits(-1)
+                self.preview.scene().clear()
+                self.preview.areas=()
+                self.preview.panels=()
+                self.preview.turns.hide()
+                self.view_title.setText("No channels enabled")
+                self.summary.clear()
+                self.result=None
+                self.error("Enable at least one channel.")
+                return
             if self.result is None:
                 result,options = self.snapshot()
             else:
@@ -962,7 +985,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             page = self.pages.currentIndex()
             table = [self.meta, self.meta, self.picks, self.rows, self.rows][page]
             focus = table.item(max(0, table.currentRow()), 0).text()
-            source_channel = max(0, self.channels.currentRow())
+            source_channel = self.inspected_channel(self.channels.currentRow())
             channel = self.channel_indexes.index(source_channel) if source_channel in self.channel_indexes else 0
             if page == 1:
                 self.sync_limits(source_channel)

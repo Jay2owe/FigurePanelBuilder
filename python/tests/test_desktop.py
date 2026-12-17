@@ -342,6 +342,80 @@ def test_wizard(app,tmp_path,monkeypatch):
     w.close()
 
 
+def test_channel_switch_and_name(app,tmp_path,monkeypatch):
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QFileDialog
+    path=tmp_path/"channel-state.fpb.json"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(path),""))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(path),""))
+    w=fpb.launch()
+    try:
+        ready(w)
+        QTest.mouseClick(w.steps[1],Qt.LeftButton)
+        ready(w)
+        switch=w.channels.cellWidget(0,4)
+        edit=w.channels.cellWidget(1,0)
+        assert switch.isVisible() and edit.isVisible()
+        w.inspect.click()
+        QTest.mouseClick(edit,Qt.LeftButton)
+        ready(w)
+        assert w.view_title.text()=="Signal across images"
+        QTest.keyClick(edit,Qt.Key_A,Qt.ControlModifier)
+        QTest.keyClicks(edit,"Marker")
+        assert w.channels.item(1,0).text()=="Marker"
+        QTest.mouseClick(switch,Qt.LeftButton)
+        ready(w)
+        assert w.channels.item(0,4).checkState()==Qt.Unchecked
+        assert list(w.result.ranges)==["Marker"]
+        assert w.view_title.text()=="Marker across images"
+        assert w.contrast_title.text()=="Adjust Marker"
+        before=[w.channels.item(i,2).text() for i in range(2)]
+        w.sliders[1].setValue(w.sliders[1].value()-60)
+        ready(w)
+        assert w.channels.item(0,2).text()==before[0]
+        assert w.channels.item(1,2).text()!=before[1]
+        value=w.limit_edits[1]
+        assert value.text()==w.channels.item(1,2).text()
+        QTest.mouseClick(value,Qt.LeftButton)
+        QTest.keyClick(value,Qt.Key_A,Qt.ControlModifier)
+        QTest.keyClicks(value,"1280")
+        ready(w)
+        assert w.result.ranges["Marker"][1]==1280
+        last=w.channels.cellWidget(1,4)
+        QTest.mouseClick(last,Qt.LeftButton)
+        ready(w)
+        assert not w.preview.scene().items() and not w.sliders[0].isEnabled()
+        QTest.mouseClick(w.steps[2],Qt.LeftButton)
+        assert w.pages.currentIndex()==1 and "Enable" in w.status.text()
+        QTest.mouseClick(last,Qt.LeftButton)
+        ready(w)
+        assert w.preview.scene().items() and w.sliders[0].isEnabled()
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"inspect-channel.png"))
+        w.inspect.click()
+        QTest.mouseClick(w.channels.cellWidget(1,6).layout().itemAt(0).widget(),Qt.LeftButton)
+        ready(w)
+        assert w.channels.verticalHeader().visualIndex(1)==0
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"channel-order.png"))
+        QTest.mouseClick(w.save_project_button,Qt.LeftButton)
+        ready(w)
+        assert path.exists(),w.status.text()
+        QTest.keyClick(switch,Qt.Key_Space)
+        ready(w)
+        assert list(w.result.ranges)==["Marker","Nuclei"]
+        QTest.mouseClick(w.open_project_button,Qt.LeftButton)
+        ready(w)
+        QTest.mouseClick(w.steps[1],Qt.LeftButton)
+        ready(w)
+        assert not w.channels.cellWidget(0,4).isChecked()
+        assert w.channels.cellWidget(1,0).text()=="Marker"
+        assert w.channels.verticalHeader().visualIndex(1)==0
+        assert list(w.result.ranges)==["Marker"]
+    finally:
+        w.close()
+
+
 def test_grouped_metadata_and_channels(app,tmp_path):
     for i, group in enumerate(["left","right"]):
         folder = tmp_path/group
