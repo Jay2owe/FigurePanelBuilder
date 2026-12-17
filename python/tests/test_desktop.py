@@ -208,7 +208,93 @@ def test_preview_follows_real_clicks(app):
         w.close()
 
 
-def test_wizard(app,tmp_path):
+def test_draft_and_repeat_export(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog,QMessageBox
+    from PySide6.QtTest import QTest
+    from PySide6.QtCore import QTimer
+    root = tmp_path/"Two fields"
+    root.mkdir()
+    for name,planes in list(fpb.demo().items())[:2]:
+        tifffile.imwrite(root/f"{name}.tif",planes,metadata={"axes":"CYX"},photometric="minisblack")
+    project = tmp_path/"draft.fpb.json"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getExistingDirectory",lambda *a:str(tmp_path))
+    w = fpb.launch(root)
+    try:
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        w.mode.setCurrentIndex(2)
+        for i in range(w.picks.rowCount()):
+            w.picks.item(i,0).setCheckState(Qt.Unchecked)
+        ready(w)
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+        assert json.loads(project.read_text())["manual"]==[]
+        w.reset_choices()
+        ready(w)
+        assert w.result.selected
+        w.open_project_button.click()
+        ready(w)
+        assert w.pages.currentIndex()==2 and w.mode.currentIndex()==2
+        assert not w.result.selected and not w.current_picks.count()
+        w.steps[4].click()
+        ready(w)
+        assert w.pages.currentIndex()==2
+        w.picks.item(0,0).setCheckState(Qt.Checked)
+        ready(w)
+        w.steps[4].click()
+        ready(w)
+        w.browse()
+        assert Path(w.destination.text())==tmp_path
+        w.inline_build.click()
+        ready(w)
+        first = tmp_path/"Figure Panels"/"Two_fields"
+        assert w.output_path==first, w.status.text()
+        original = (first/"figure.png").read_bytes()
+        second = first.with_name("Two_fields_2")
+        for action in (QMessageBox.Cancel,QMessageBox.Ok):
+            def respond():
+                prompt=app.activeModalWidget()
+                if isinstance(prompt,QMessageBox):
+                    if os.environ.get("FPB_CAPTURE"):
+                        prompt.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"repeat-export.png"))
+                    QTest.mouseClick(prompt.button(action),Qt.LeftButton)
+            QTimer.singleShot(100,respond)
+            w.inline_build.click()
+            ready(w)
+            assert second.exists()==(action==QMessageBox.Ok)
+            assert (first/"figure.png").read_bytes()==original
+        assert w.output_path==second and w.open_output.isEnabled()
+        assert (second/"figure.png").read_bytes()==original
+        from FigurePanelBuilder.sources import inspect_folder
+        counts,copies = inspect_folder(tmp_path,True,None)
+        assert sum(map(len,counts.values()))==2 and not copies
+        w.steps[3].click()
+        ready(w)
+        w.show_bar.setChecked(True)
+        w.length.setText("bad")
+        ready(w)
+        assert w.result is None
+        project = tmp_path/"scale-draft.fpb.json"
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+        w.length.setText("10")
+        ready(w)
+        w.open_project_button.click()
+        ready(w)
+        assert w.show_bar.isChecked() and w.length.text()=="bad" and w.result is None
+        w.show_bar.setChecked(False)
+        ready(w)
+        assert w.result is not None
+    finally:
+        w.close()
+
+
+def test_wizard(app,tmp_path,monkeypatch):
     w = fpb.launch()
     ready(w)
     assert w.result is not None, w.status.text()
@@ -248,6 +334,8 @@ def test_wizard(app,tmp_path):
     assert "A &amp; B" in (path/"figure.svg").read_text(encoding="utf8")
     assert json.loads((path/"settings.json").read_text())["row_labels"]["Control_S2"]=="A & B"
     assert np.array_equal(Image.open(path/"figure.png"),w.result.render(**w.options))
+    from PySide6.QtWidgets import QMessageBox
+    monkeypatch.setattr(QMessageBox,"question",lambda *args:QMessageBox.Cancel)
     w.next.click()
     ready(w)
     assert "new output" in w.status.text()

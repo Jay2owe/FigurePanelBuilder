@@ -109,7 +109,7 @@ The demo uses 0.5 µm per pixel. For your own files check the microscope calibra
 
 ![Choose formats, scale, supporting files and whole-project outputs](desktop-export.png)
 
-Choose **Browse** and enter a new output folder. Select the formats you need, then **Build figure**. Use **Cancel export** to stop. The log lists the files written and counts the files in **All project images** separately. Choose **Open folder** to inspect them. Existing folders are protected. For just the data, choose **Save measurements only…**. The demo produces 12 measurement rows, two selected images and six panels with the merge enabled.
+Choose **Browse** to select a parent folder. The app creates a figure folder under **Figure Panels**. If that output tree already exists, check the proposed folder and choose **OK** to create a separate export. Repeated names get a number such as `Figure_2`. You can also type the exact path of a new folder. Select the formats you need, then **Build figure**. Use **Cancel export** to stop. The log lists the files written and counts the files in **All project images** separately. Choose **Open folder** to inspect them. Existing folders are protected. For just the data, choose **Save measurements only…**. The demo produces 12 measurement rows, two selected images and six panels with the merge enabled.
 
 **Export scale** multiplies the pixel dimensions. At 2× the figure has twice the width and height. **Resolution** sets the printed size at that pixel count. Neither changes the measured intensity values.
 
@@ -130,7 +130,7 @@ The comparison chart uses your chosen print resolution. Each dot represents one 
 
 ## Save and resume a project
 
-Choose **Save project…** and give the project a new name. **Open project…** restores the channels, selections, orientations, layout and export settings. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
+Choose **Save project…** and give the project a new name. Use a Python project (`.fpb.json`) to save an unfinished manual selection or scale bar. You can reopen the draft and finish it before export. **Open project…** restores the channels, selections, orientations, layout and export settings. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
 
 **Open project…** accepts Python `.fpb.json` and [Fiji](FIJI.md) `.fpb.xml` projects. Keep the source folder together with its original filenames. Save your edits under a new name. Choose **Fiji project** in the save dialog to continue in Fiji. Use original files, automatic axes, **One per group** or **Quick grid**, a Fiji palette and either maximum projection or the first slice. For manual selections, custom colours or in-memory data choose **FigurePanelBuilder project** to retain the Python settings.
 

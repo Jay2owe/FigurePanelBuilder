@@ -40,10 +40,11 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
             a = np.asarray(a)
             yield name, a, axes or {2:"YX", 3:"CYX", 4:"ZCYX"}.get(a.ndim, "")
         return
-    from .sources import TIFF, RASTER, MICROSCOPE, SUFFIXES, raster
+    from .sources import TIFF, RASTER, MICROSCOPE, SUFFIXES, raster, image_files
     root = Path(source)
     paths = [root] if root.is_file() else sorted(
-        p for p in (root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (SUFFIXES if desktop else TIFF))
+        p for p in (image_files(root,recursive) if desktop and source_names is None else
+                    root.rglob("*") if recursive else root.iterdir()) if p.is_file() and p.suffix.lower() in (SUFFIXES if desktop else TIFF))
     if source_names is not None and root.is_dir():
         wanted = {name.split("#series=")[0] for name in source_names}
         paths = [p for p in paths if p.relative_to(root).as_posix() in wanted]

@@ -13,7 +13,7 @@ PROJECTIONS = ("max","mean","sum","first")
 
 
 class Projects:
-    def project_state(self):
+    def project_state(self,options=None):
         def checked(item):
             return item.checkState()==Qt.Checked
         names = list(self.base.images)
@@ -38,29 +38,38 @@ class Projects:
                     mode=self.mode.currentIndex(),manual=[name for i,name in enumerate(names)
                         if checked(self.picks.item(i,0))],overrides=dict(self.overrides),
                     orientations=dict(self.orientations),order=list(self.order),captions=dict(self.captions),
-                    options=self.options,assignments=dict(self.assignments),headings=dict(self.headings),
+                    options=self.options if options is None else options,show_bar=self.show_bar.isChecked(),
+                    assignments=dict(self.assignments),headings=dict(self.headings),
                     calibration=dict(self.calibration),pixel=self.pixel.text(),length=self.length.text(),
                     destination=self.destination.text(),scale=self.scale_box.currentIndex(),
                     formats={key:box.isChecked() for key,box in self.formats.items()},
                     step=self.pages.currentIndex(),group=self.target_group(),inspect=self.inspect.isChecked())
 
     def save_project(self):
-        if self.job or self.result is None or self.debounce.isActive():
-            self.error("Wait for a valid preview before saving a project.")
+        if self.job or self.debounce.isActive() or self.base is None or self.load_failed:
+            self.error("Load the images and wait for updates before saving a project.")
             return
-        if not self.result.selected:
-            self.error("Choose at least one image before saving the project.")
+        self.updating = True
+        try:
+            candidate,options = self.snapshot(validating=2)
+        except ValueError as exc:
+            self.error(exc)
             return
-        if self.bar_error:
-            self.error(self.bar_error)
-            return
+        finally:
+            self.updating = False
         name,kind = W.QFileDialog.getSaveFileName(self,"Save project","figure-project",
                                                   FILTER+";;Fiji project (*.fpb.xml)")
         if not name:
             return
         suffix = ".fpb.xml" if kind.startswith("Fiji") else ".fpb.json"
         path = Path(name if name.lower().endswith((".fpb.json",".fpb.xml")) else name+suffix)
-        self.start(partial(save_project_file,path,self.project_state()),self.project_saved,"Saving project…")
+        if self.bar_error and path.name.lower().endswith(".fpb.xml"):
+            self.error("Correct the scale bar or save the draft as a Python project.")
+            return
+        if not candidate.selected and path.name.lower().endswith(".fpb.xml"):
+            self.error("Save the unfinished manual selection as a Python project. Fiji requires one pick per group.")
+            return
+        self.start(partial(save_project_file,path,self.project_state(options)),self.project_saved,"Saving project…")
 
     def project_saved(self,path):
         self.status.setText(f"Project saved in {path}")
@@ -143,7 +152,7 @@ class Projects:
             self.stat_column.setCurrentText(stat["column"])
         options = state["options"]
         self.merge.setChecked(options["merge"])
-        self.show_bar.setChecked(options["scale_bar_um"] is not None)
+        self.show_bar.setChecked(state.get("show_bar",options["scale_bar_um"] is not None))
         self.pixel.setText(state["pixel"])
         self.length.setText(state["length"])
         self.width_px.setValue(options["panel_width"])

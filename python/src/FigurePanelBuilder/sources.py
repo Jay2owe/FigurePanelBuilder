@@ -9,13 +9,29 @@ SUFFIXES = TIFF+RASTER+MICROSCOPE
 FILTER = "Images ("+" ".join("*"+ext for ext in SUFFIXES)+")"
 
 
+def image_files(root,recursive):
+    """Do not feed an earlier desktop export back into a recursive source scan."""
+    if not recursive:
+        yield from root.iterdir()
+        return
+    from os import walk
+    from pathlib import Path
+    for folder,dirs,files in walk(root):
+        here = Path(folder)
+        if here!=root and "settings.json" in files and (here/"Supporting files"/"metadata.csv").is_file():
+            dirs.clear()
+            continue
+        for name in files:
+            yield here/name
+
+
 def inspect_folder(root,recursive,axes):
     """Inspect TIFF and raster headers without guessing channels from RGB colour copies."""
     from pathlib import Path
     import tifffile
     root = Path(root)
     counts, copies, other = {}, [], []
-    for path in sorted(root.rglob("*") if recursive else root.iterdir()):
+    for path in sorted(image_files(root,recursive)):
         ext = path.suffix.lower()
         if ext not in SUFFIXES or not path.is_file():
             continue

@@ -1096,7 +1096,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
     def browse(self):
         folder = QFileDialog.getExistingDirectory(self,"Choose parent folder")
         if folder:
-            self.destination.setText(str(Path(folder)/"Figure Panels"))
+            self.destination.setText(folder)
 
     def saved(self,path):
         self.output_path = path.resolve()

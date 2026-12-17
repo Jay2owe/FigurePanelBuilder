@@ -55,7 +55,7 @@ class ExportPage:
         form.setHorizontalSpacing(18)
         self.destination = W.QLineEdit()
         self.destination.textChanged.connect(self.file_summary)
-        self.destination.setPlaceholderText("New output folder")
+        self.destination.setPlaceholderText("Existing parent folder or new figure folder")
         destination = row(self.destination,button("Browse",self.browse))
         destination.setSpacing(8)
         form.addRow("Output folder",destination)
@@ -224,13 +224,51 @@ class ExportPage:
                 self.finish_export(exc)
                 self.error(exc)
 
+    def figure_destination(self,path):
+        """Use a new directory verbatim or create a numbered figure inside a root."""
+        import re
+        if not path.exists():
+            return path
+        if not path.is_dir():
+            raise ValueError("Choose a folder, not an existing file.")
+        source = Path(self.source) if isinstance(self.source,(str,Path)) else None
+        if source and source.is_file():
+            source = source.parent
+        name = source.name if source else "Figure"
+        if self.grid_groups:
+            name = name+"_Quick_grid" if source else "Quick_grid"
+        name = re.sub(r"[^a-zA-Z0-9.-]+","_",name).lstrip(".")[:140].rstrip(".") or "Figure"
+        if Path(name).is_reserved():
+            name = "_"+name
+        parent = path/"Figure Panels"
+        if getattr(self,"output_path",None)==path.resolve():
+            parent,name = path.parent,path.name
+        if not parent.exists():
+            return parent/name
+        if not parent.is_dir():
+            raise ValueError("Figure Panels is a file. Choose another parent folder.")
+        for index in range(1,10000):
+            candidate = parent/(name if index==1 else f"{name}_{index}")
+            if not candidate.exists() and not candidate.is_symlink():
+                break
+        else:
+            raise ValueError("Choose a different parent folder.")
+        answer = W.QMessageBox.question(self,"Build figure",
+            f"Write a new figure folder here?\n{candidate}\nExisting figures will be kept.",
+            W.QMessageBox.Ok | W.QMessageBox.Cancel,W.QMessageBox.Cancel)
+        if answer==W.QMessageBox.Ok:
+            return candidate
+        self.status.setText("Export cancelled. Choose a new output folder or build again.")
+        return None
+
     def begin_export(self,path):
         choices = {key:box.isChecked() for key,box in self.formats.items()}
         choices["scale"] = self.scale_box.currentIndex()+1
         if not any(choices[key] for key in ("png","tiff","svg")):
             raise ValueError("Choose at least one figure format.")
-        if path.exists():
-            raise FileExistsError("Choose a new output folder.")
+        path = self.figure_destination(path)
+        if path is None:
+            return
         calibration = {}
         for name in self.result.images:
             pair = self.calibration_pair(name)
