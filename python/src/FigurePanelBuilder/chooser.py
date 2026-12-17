@@ -59,7 +59,7 @@ class Distribution:
     fitted: np.ndarray | None = None
 
 
-def pooled(images, j):
+def pooled(images, j, *, quick=False):
     planes = [a[j] for a in images.values()]
     if all(p.dtype.kind=="u" and p.itemsize<=2 for p in planes):
         counts = np.zeros(65536, dtype=np.int64)
@@ -73,7 +73,12 @@ def pooled(images, j):
             first = min(first,levels-2)
             last = first+1
         if lo==hi:
-            lo,hi = first,last
+            # QuickGrid expands downwards. ChannelRail expands upwards
+            # unless the percentile is already at the top of the slider.
+            if (quick and lo>0) or lo==last:
+                lo -= 1
+            else:
+                hi += 1
         # Fiji's sliders cover observed intensities, but its histogram covers
         # the detector range. Keep this distinction for 8-bit data too.
         edges = np.arange(97)*levels//96
@@ -391,6 +396,8 @@ class Rail(W.QFrame):
             self.edits.append(field)
             line.addWidget(field)
         auto = W.QPushButton("Auto")
+        auto.setAccessibleName(f"Auto contrast for {title}")
+        auto.setToolTip("Set this channel range from the cohort histogram.")
         auto.setStyleSheet("QPushButton { padding: 3px; font-size: 12px; }")
         line.setSpacing(2)
         auto.clicked.connect(lambda: self.set_limits(self.lo,self.hi))
@@ -633,6 +640,10 @@ class ChoicePage:
         if self.shown_group is not None:
             self.group_scroll[self.shown_group] = self.grid.verticalScrollBar().value()
         self.shown_group = None
+        self.visible_group.setText(self.target_group())
+        self.visible_group.setToolTip("")
+        if self.job and not self.job[2]:
+            self.pending = True
         self.grid.setRowCount(0)
         self.navigate()
 
@@ -677,7 +688,7 @@ class ChoicePage:
         name = item.data(Qt.UserRole)
         self.reveal_name = name
         self.focus_group(self.meta.item(list(self.base.images).index(name),1).text().strip())
-        if self.cards and name in self.cards.names:
+        if self.shown_group==self.target_group() and self.cards and name in self.cards.names:
             self.grid.scrollToItem(self.grid.item(self.cards.names.index(name),0))
             self.reveal_name = None
 

@@ -1708,9 +1708,20 @@ def test_java_wizard_example(app,tmp_path):
         for x,y,name,channel,z in w.plot.points:
             hit = w.plot.near(SimpleNamespace(position=lambda:QPointF(x,y)))
             assert hit==(name,channel,z)
+        from PySide6.QtWidgets import QPushButton
+        assert list(w.result.ranges.values())==[(84,22074),(52,65535),(85,65535)]
+        assert w.rails[0].histogram.bounds==pytest.approx((84/65535,22074/65535))
+        for j in range(3):
+            button=next(b for b in w.rails[j].findChildren(QPushButton) if b.text()=="Auto")
+            QTest.mouseClick(button,Qt.LeftButton)
+            ready(w)
+        shot("locked")
+        locked=[(137,14711),(107,63984),(145,42325)]
+        assert list(w.result.ranges.values())==locked
         first=list(w.cards.names)
         QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
         shot("second")
+        assert list(w.result.ranges.values())==locked
         picks=w.current_picks
         assert picks.item(0).text().splitlines()==["KO","M04 S1"]
         QTest.mouseClick(picks.viewport(),Qt.LeftButton,pos=picks.visualItemRect(picks.item(0)).center())
@@ -1723,15 +1734,27 @@ def test_java_wizard_example(app,tmp_path):
         QTest.mouseClick(w.steps[3],Qt.LeftButton)
         shot("layout")
         assert w.proposals==w.result.selected==["KO_M04_S1.tif","WT_M02_S1.tif"]
-        assert list(w.result.ranges.values())==[(84,22074),(52,65535),(85,65535)]
+        assert list(w.result.ranges.values())==locked
         assert w.plot.span==pytest.approx(1.88,abs=.005)
-        assert w.rails[0].histogram.bounds==pytest.approx((84/65535,22074/65535))
+        assert w.rails[0].histogram.bounds==pytest.approx((137/65535,14711/65535))
         assert sum(w.rails[0].histogram.bins)==12*640*640
         assert w.pages.currentIndex()==3
         assert w.show_bar.isChecked() and w.length.text()=="50"
         assert list(w.result.ranges)==["DAPI","Iba1","GFAP"]
     finally:
         w.close()
+
+
+@pytest.mark.parametrize("value,manual,quick",[
+    (0,(0,1),(0,1)), (1000,(1000,1001),(999,1000)), (65535,(65534,65535),(65534,65535))])
+def test_sparse_contrast(value,manual,quick):
+    from FigurePanelBuilder.chooser import pooled
+    plane=np.full((1,100,100),value,np.uint16)
+    for outliers in (False,True):
+        if outliers:
+            plane[0,0,:2]=[0,65535]
+        assert pooled({"field":plane},0).automatic==manual
+        assert pooled({"field":plane},0,quick=True).automatic==quick
 
 
 def test_suggested_subject_starts_on_first_section(app):
@@ -1801,6 +1824,13 @@ def test_group_scroll_keyboard_and_channel_focus(app):
         ready(w)
         assert "Control_M9_S1" in w.result.selected
         bar=w.grid.verticalScrollBar()
+        assert bar.value()>0
+        bar.setValue(0)
+        w.tabs.setCurrentIndex(1)
+        assert w.visible_group.text()=="Treated"
+        w.visit_pick(w.current_picks.item(0))
+        assert w.visible_group.text()=="Control"
+        ready(w)
         assert bar.value()>0
         first=bar.value()
         QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())

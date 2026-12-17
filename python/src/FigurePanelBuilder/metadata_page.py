@@ -498,7 +498,7 @@ class MetadataPage:
         from .chooser import pooled
         images = {name:self.base.images[name] for name in self.included_names()}
         self.debounce.stop()
-        self.start(lambda:[pooled(images,j).automatic for j in range(len(self.base.ranges))],
+        self.start(lambda:[pooled(images,j,quick=True).automatic for j in range(len(self.base.ranges))],
                    self.make_grid,"Computing shared limits for the included images…")
 
     def make_grid(self,ranges):
