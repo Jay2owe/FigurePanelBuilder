@@ -58,7 +58,11 @@ For depth stacks, **Maximum projection** keeps the brightest pixel at each posit
 
 After measuring the practice images in PyFLASH, open **Results → Open FigurePanelBuilder editor**. Select **Existing result**, choose **Count**, enter **Cell counts** as the save name and choose **Assign conditions**. In **Channels**, check that **Guiding statistic** shows **PyFLASH measurement** and the column is **Count**.
 
-The chooser uses one count per field and ranks animals by how close their average count is to the group mean. The images still show the whole field, even if you counted inside a region. Use **None** in the PyFLASH chooser to start with no suggestions and pick sections yourself.
+In **Choose images**, select **Rank fields** to reproduce Java FLASH. Each field contributes once to its group mean. Choose **Use suggestions** to select **1 F1** in A and **02 F2** in B. Tied fields use their list order.
+
+Choose **Rank subjects** to average the fields of each animal first. Each animal contributes once to the group mean. The practice suggestions change to **01 F1** in A and **02 F1** in B. Changing the rule clears manual overrides. The project saves your choice.
+
+The images still show the whole field, even if you counted inside a region. Use **None** in the PyFLASH chooser to start with no suggestions and pick sections yourself.
 
 Choose **Export → Build figure**. When working with images sent from PyFLASH or Python arrays, the export includes an editable `figure.fpb.json` project. To reopen it, send the same images and choose **Open project...** in FigurePanelBuilder. Keep the source images because the settings contain no pixels. To keep a draft before export, choose **Save project...**.
 
