@@ -63,6 +63,10 @@ def save_project_file(path,state):
     return path
 
 
+class StatisticSourceError(ValueError):
+    """The saved numeric table needs to be located or restored."""
+
+
 def load_project_file(state,source):
     if state["source_type"]=="demo":
         source = None
@@ -75,8 +79,13 @@ def load_project_file(state,source):
         from .fiji_project import verify_sources
         verify_sources(state,source)
     stat = state["statistic"]
-    if stat and "file" in stat and digest(Path(stat["file"]))!=stat["sha256"]:
-        raise ValueError("The guiding statistic CSV has changed. Restore the original file.")
+    if stat and "file" in stat:
+        try:
+            actual = digest(Path(stat["file"]))
+        except OSError as exc:
+            raise StatisticSourceError("Cannot read the saved guiding statistic CSV.") from exc
+        if actual!=stat["sha256"]:
+            raise StatisticSourceError("The guiding statistic CSV has changed. Restore the original file.")
     result = _analyze(demo() if source is None else source,recursive=state["recursive"],desktop=True,source_names=state["metadata"],
                       percentiles=(0,100),projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
                       channels=["Nuclei","Signal"] if source is None else None)

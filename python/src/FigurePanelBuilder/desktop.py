@@ -296,7 +296,12 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.inspect.toggled.connect(self.reflow)
         self.guide = button("Guide", lambda: QDesktopServices.openUrl(
             QUrl("https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md")))
-        outer.addWidget(self.status)
+        self.pending_project = None
+        self.relink_button = button("Locate original images…",self.relink_project)
+        self.relink_button.hide()
+        recovery = row(self.status,self.relink_button)
+        recovery.setStretch(0,1)
+        outer.addLayout(recovery)
         footer.addWidget(self.back)
         footer.addWidget(self.inspect)
         footer.addWidget(self.guide)
@@ -1059,6 +1064,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.status.setText("Ready" if self.source is not None else "Synthetic demo   ·   Open an image or folder to use your data.")
 
     def start(self,work,done,message,lock=True):
+        self.relink_button.hide()
+        self.pending_project = None
         self.status.setStyleSheet("")
         self.status.setText(message)
         self.pages.setEnabled(not lock)

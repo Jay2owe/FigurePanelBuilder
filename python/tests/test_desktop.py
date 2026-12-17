@@ -959,6 +959,94 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         w.close()
 
 
+@pytest.mark.parametrize("extension",["json","xml"])
+def test_relink_existing_folder_and_statistic(app,tmp_path,monkeypatch,extension):
+    from PySide6.QtWidgets import QFileDialog
+    from PySide6.QtTest import QTest
+    import shutil
+    folder=tmp_path/"images"
+    folder.mkdir()
+    for i in range(3):
+        tifffile.imwrite(folder/f"G_S{i}.tif",np.arange(10000,dtype=np.uint16).reshape(100,100)+i)
+    saved=tmp_path/"originals"
+    shutil.copytree(folder,saved)
+    csv=tmp_path/"counts.csv"
+    csv.write_text("File,Count\nG_S0.tif,1\nG_S1.tif,20\nG_S2.tif,90\n",encoding="utf8")
+    backup=tmp_path/"original-counts.csv"
+    shutil.copyfile(csv,backup)
+    project=tmp_path/("selection.fpb."+extension)
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),""))
+    w=fpb.launch(folder)
+    try:
+        ready(w)
+        w.stat_source.setCurrentIndex(1)
+        w.stat_file.setText(str(csv))
+        w.stat_column.setCurrentText("Count")
+        w.steps[2].click()
+        ready(w)
+        assert w.result.selected==["G_S1.tif"],w.status.text()
+        w.calibration["G_S1.tif"]=(.5,.75)
+        w.length.setText("10")
+        w.show_bar.setChecked(True)
+        w.scale_box.setCurrentIndex(2)
+        w.formats["all_tiff"].setChecked(True)
+        w.destination.setText(str(tmp_path/"results"))
+        w.steps[3].click()
+        ready(w)
+        before=np.asarray(w.result.render(**w.options))
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+    finally:
+        w.close()
+    if extension=="xml" and os.getenv("FPB_PLUGIN"):
+        project=java_resave(project)
+    original=project.read_bytes()
+    tifffile.imwrite(folder/"G_S0.tif",np.zeros((100,100),dtype=np.uint16))
+    w=fpb.launch()
+    try:
+        ready(w)
+        current=w.base
+        monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+        w.open_project_button.click()
+        ready(w)
+        assert w.base is current and w.relink_button.isVisible(),w.status.text()
+        assert "images" in w.relink_button.text()
+        monkeypatch.setattr(QFileDialog,"getExistingDirectory",lambda *a:"")
+        QTest.mouseClick(w.relink_button,Qt.LeftButton)
+        assert w.base is current and w.relink_button.isVisible()
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/f"locate-images-{extension}.png"))
+        csv.write_text("File,Count\nG_S0.tif,500\n",encoding="utf8")
+        monkeypatch.setattr(QFileDialog,"getExistingDirectory",lambda *a:str(saved))
+        w.relink_button.click()
+        ready(w)
+        assert w.base is current and "CSV" in w.relink_button.text(),w.status.text()
+        monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(csv),""))
+        w.relink_button.click()
+        ready(w)
+        assert w.base is current and w.relink_button.isVisible()
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/f"locate-table-{extension}.png"))
+        monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(backup),""))
+        w.relink_button.click()
+        ready(w)
+        assert not w.relink_button.isVisible() and w.base is not current,w.status.text()
+        assert w.source==saved and Path(w.stat_file.text())==backup
+        assert w.result.selected==["G_S1.tif"]
+        assert w.show_bar.isChecked() and w.length.text()=="10"
+        assert w.scale_box.currentIndex()==2 and w.formats["all_tiff"].isChecked()
+        assert Path(w.destination.text()).resolve()==tmp_path/"results"
+        w.steps[3].click()
+        ready(w)
+        assert np.array_equal(before,w.result.render(**w.options))
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/f"restored-{extension}.png"))
+        assert project.read_bytes()==original
+    finally:
+        w.close()
+
+
 def test_reopen_project_and_refuse_changed_source(app,tmp_path,monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     from PySide6.QtTest import QTest
@@ -1467,6 +1555,29 @@ def test_real_bioformats_bridge(tmp_path):
         assert info["pixel"]==[.44,.22]
 
 
+def java_resave(project):
+    """Have the released plugin open the XML and capture a fresh project."""
+    import subprocess
+    target=project.with_name("java-"+project.name)
+    source=project.parent/"Resave.java"
+    source.write_text("""
+import fpb.ui.FigureProjectIO;
+import java.io.File;
+public class Resave {
+    public static void main(String[] args) throws Exception {
+        var context=FigureProjectIO.load(new File(args[0]),null);
+        var snapshot=FigureProjectIO.capture(context);
+        FigureProjectIO.save(snapshot,new File(args[1]));
+    }
+}
+""","utf8")
+    cp=os.pathsep.join([os.environ["FPB_PLUGIN"],os.environ["FPB_IMAGEJ_JAR"]])
+    subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+        "-Xmx256m","-cp",cp,str(source),str(project),str(target)],cwd=project.parent,
+        timeout=30,check=True,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    return target
+
+
 def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     from FigurePanelBuilder.projects import load_project_file,read_project
@@ -1498,6 +1609,8 @@ def test_open_fiji_project_and_roundtrip_xml(app,tmp_path,monkeypatch):
         w.save_project_button.click()
         ready(w)
         assert target.exists(),w.status.text()
+        if os.getenv("FPB_PLUGIN"):
+            target=java_resave(target)
         state = read_project(target)
         load_project_file(state,state["source"])
         assert state["options"]["design"]["label_text"]["Marker"]=="µ-signal"
@@ -1854,6 +1967,8 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
         w.save_project_button.click()
         ready(w)
         assert target.exists(),w.status.text()
+        if os.getenv("FPB_PLUGIN"):
+            target=java_resave(target)
         w.open_project_button.click()
         ready(w)
         assert w.pages.currentIndex()==3 and w.grid_groups,w.status.text()

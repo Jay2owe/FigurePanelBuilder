@@ -85,27 +85,70 @@ class Projects:
             return
         try:
             state = read_project(Path(name))
+            self.relink_button.hide()
+            self.pending_project = None
             source = self.source
             if state["source_type"]=="files":
                 source = Path(state["source"])
                 if not source.exists():
-                    from .sources import FILTER as image_filter, SUFFIXES
-                    if source.suffix.lower() in SUFFIXES:
-                        replacement = W.QFileDialog.getOpenFileName(self,"Locate original image","",image_filter)[0]
-                    else:
-                        replacement = W.QFileDialog.getExistingDirectory(self,"Locate original image folder")
-                    if not replacement:
+                    source = self.locate_images(state,source)
+                    if source is None:
                         return
-                    source = Path(replacement)
-                if state["statistic"] and "file" in state["statistic"] and not Path(state["statistic"]["file"]).exists():
-                    replacement = W.QFileDialog.getOpenFileName(self,"Locate original CSV","","CSV (*.csv)")[0]
-                    if not replacement:
-                        return
-                    state["statistic"]["file"] = replacement
-            self.start(partial(load_project_file,state,source),partial(self.restore_project,state),
-                       "Checking project sources…")
+            self.check_project(state,source)
         except Exception as exc:
             self.error(exc)
+
+    def locate_images(self,state,source):
+        from .sources import FILTER as image_filter, SUFFIXES
+        if "fiji" not in state and (source.is_file() or
+                not source.exists() and source.suffix.lower() in SUFFIXES):
+            path = W.QFileDialog.getOpenFileName(self,"Locate original image","",image_filter)[0]
+        else:
+            path = W.QFileDialog.getExistingDirectory(self,"Locate original image folder")
+        return Path(path) if path else None
+
+    def check_project(self,state,source):
+        from copy import deepcopy
+        from .projects import StatisticSourceError
+        # Loading XML expands its settings in place. Retry from the unmodified
+        # snapshot even if validation stopped halfway through the first load.
+        candidate = deepcopy(state)
+        def read():
+            try:
+                return load_project_file(candidate,source)
+            except (ValueError,OSError) as exc:
+                if state["source_type"]!="files" and not isinstance(exc,StatisticSourceError):
+                    raise
+                return exc
+        def checked(loaded):
+            if isinstance(loaded,Exception):
+                csv = isinstance(loaded,StatisticSourceError)
+                self.pending_project = (state,source,csv)
+                self.relink_button.setText("Locate original CSV…" if csv else "Locate original images…")
+                self.relink_button.show()
+                self.error(str(loaded)+" The open project is unchanged.")
+                return
+            self.pending_project = None
+            self.restore_project(candidate,loaded)
+        self.start(read,checked,"Checking project sources…")
+
+    def relink_project(self):
+        if self.job or not self.pending_project:
+            return
+        state,source,csv = self.pending_project
+        if csv:
+            path = W.QFileDialog.getOpenFileName(self,"Locate original CSV","","CSV (*.csv)")[0]
+            if not path:
+                return
+            if "fiji" in state:
+                state["fiji"]["statisticCsv"] = str(Path(path).resolve())
+            else:
+                state["statistic"]["file"] = path
+        else:
+            source = self.locate_images(state,source)
+            if source is None:
+                return
+        self.check_project(state,source)
 
     def restore_project(self,state,loaded):
         source,result = loaded
