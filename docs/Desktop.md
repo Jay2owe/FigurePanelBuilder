@@ -138,7 +138,7 @@ Choose **Browse** to select a parent folder. The app creates a figure folder und
 | Reuse individual display-adjusted panels | Choose **PNG** and **Individual panels**. Each enabled channel and any merge gets a separate full-resolution PNG in `Supporting files/panels`. |
 | Open the chosen images as stacks in Fiji | Choose **TIFF** and **Individual panels**. Open a file such as `panels/r001_channels.tif` in Fiji. Move the channel slider to switch between channels. Each stack keeps the image calibration when available and excludes the merge. The values are display-adjusted RGB. |
 | Save the vector figure without separate panels | Choose **SVG** alone and clear the supporting file and entire project options. No separate panels are written. |
-| Check selections and group scores | `Supporting files/selection.csv`, `group_quantification.csv` and `group_quantification.png` in the same folder. Quick grid omits group comparisons. |
+| Check selections and group scores | Open `Supporting files` for `selection.csv` (subjects), `section_selection.csv` (images), `group_quantification.csv` and `group_quantification.png`. Quick grid and unguided manual selection omit group comparisons. |
 | Trace sources and settings | `manifest.csv`, `measurements.csv`, `settings.json` and `Supporting files/methods.txt` |
 | Reuse every included field, even unselected sections | **Entire project** writes full-resolution PNGs or a TIFF stack per field in `All project images`. Each stack has one display-adjusted RGB plane per enabled channel. |
 
@@ -147,6 +147,19 @@ Keep the original scans for quantitative work. Display-adjusted exports use the 
 The comparison chart uses your chosen print resolution. Each dot represents one section. Its height shows how far the section sits from the channel mean in standard deviations. The dashed line marks that mean. Outlined dots show your selections.
 
 ![Comparison chart exported from the practice project](desktop-comparison.png)
+
+### Trace a panel back to its source
+
+Turn on **Quantification, manifest and methods** before **Build figure**. Open **Supporting files** inside the new figure folder.
+
+1. In `manifest.csv`, find the group, subject and channel. **SourceImageId** identifies the section or series. **ChannelIndex** counts original channels from zero. A merge has index −1. Use **PanelFile** to find the separate image or stack when one was saved. File paths are absolute, so check them before sharing the table.
+2. Check **DisplayMin** and **DisplayMax**. **ClippedLowPct** and **ClippedHighPct** give the percentages of pixels strictly below and above those limits. For a merge, read the contributing channel rows. **PixelWidthUm** and **PixelHeightUm** give the pixel sizes after rotation.
+3. Open `selection.csv` to compare subjects. **SectionCount** is the number of included sections. **Value** averages them for one subject and channel. **GroupMean** averages the subject values, giving each subject equal weight. **Deviation** is the signed difference from that mean divided by the range of subject values. It is zero for a constant group. **Suggested** marks the top-ranked subject and **Chosen** marks the subjects you used.
+4. Open `section_selection.csv` for the exact images selected. This is the image list previously saved as `selection.csv` by Python. Quick grid and unguided manual selection retain the image list and leave the subject comparison empty.
+
+For example, a subject with section values 10 and 30 contributes 20. With two other subjects at 80 and 50, the subject mean is 50. The first subject's deviation is (20 − 50) / (80 − 20) = −0.5. The section chart weights each section equally, so its mean can differ.
+
+The top-level `manifest.csv` keeps the compact Python panel list and relative paths. Use `Supporting files/methods.txt` to review calibration, display limits and the draft methods paragraph.
 
 ## Save and resume a project
 
