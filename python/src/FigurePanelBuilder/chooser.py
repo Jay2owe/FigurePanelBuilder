@@ -31,6 +31,15 @@ def sections(data):
     return data.drop_duplicates("image").set_index("image")
 
 
+def result_scores(result):
+    if result.settings.get("unguided"):
+        return {}
+    scores = z_scores(result.measurements)
+    if result.settings.get("embedded_measurement"):
+        return {result.settings["guiding_statistic"]:next(iter(scores.values()))}
+    return scores
+
+
 def z_scores(data):
     field = "guiding_value" if "guiding_value" in data else "brightest_mean"
     result = {}
@@ -100,7 +109,7 @@ def prepare(browser, result, options, group):
     if getattr(browser,"histogram_key",None) != key:
         browser.histograms = {j:pooled(result.images,j) for j in range(n)}
         browser.histogram_key = key
-    return Cards(names,panels,chosen,browser.histograms,z_scores(result.measurements))
+    return Cards(names,panels,chosen,browser.histograms,result_scores(result))
 
 
 class Plot(W.QWidget):
@@ -439,7 +448,8 @@ class ChoicePage:
         centre = W.QVBoxLayout(work)
         centre.setContentsMargins(6,0,0,0)
         centre.setSpacing(3)
-        centre.addWidget(label("GROUP QUANTIFICATION    ·    Section z-scores across all groups    ·    Bars show group means"))
+        self.plot_label = label("GROUP QUANTIFICATION    ·    Section z-scores across all groups    ·    Bars show group means")
+        centre.addWidget(self.plot_label)
         self.plot = Plot()
         self.plot.picked.connect(self.select_field)
         self.plot.setMaximumHeight(300)
@@ -602,6 +612,8 @@ class ChoicePage:
         self.cards = cards
         self.displayed_page = 2
         self.result,self.options = result,options
+        for widget in (self.plot_label,self.plot,self.suggestions):
+            widget.setVisible(not result.settings.get("unguided"))
         self.plot.populate(result,cards)
         records = sections(result.measurements)
         selected_groups = {records.loc[n].group for n in result.selected}
@@ -770,7 +782,7 @@ class SectionCell(W.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.title,self.name,self.cards = title,name,cards
         self.selected,self.suggested = selected,suggested
-        self.span = max(1.,*(abs(v) for c in cards.scores.values() for v in c.values()))*1.12
+        self.span = max([1.]+[abs(v) for c in cards.scores.values() for v in c.values()])*1.12
 
     def paintEvent(self,event):
         from PySide6.QtCore import QPointF
@@ -784,7 +796,7 @@ class SectionCell(W.QWidget):
         status = "Selected" if self.selected else "Suggested" if self.suggested else ""
         p.drawText(4,self.height()-6,fm.elidedText(status,Qt.ElideRight,self.width()-6))
         channels = list(self.cards.scores.values())
-        if len(channels)<=8:
+        if 0<len(channels)<=8:
             top,bottom = (42 if "\n" in self.title else 25),self.height()-24
             center = (top+bottom)/2
             p.setPen(QColor("#848a90"))

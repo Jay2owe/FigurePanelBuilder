@@ -647,7 +647,12 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             values = result.measurements.loc[result.measurements.image==rec.image,"brightest_mean"]
             self.picks.setItem(i,2,cell(" / ".join(f"{v:.2f}" for v in values),False))
         self.init_metadata(previous, reload)
+        measurement = self.measurement if reload and self.stat_source.currentIndex()==2 else None
+        figure_name = self.figure_name if reload else ""
         self.init_channels()
+        if measurement and set(measurement["values"])==set(self.base.images):
+            self.set_measurement(measurement["column"],measurement["values"])
+        self.figure_name = figure_name
         for t in (self.meta, self.channels, self.picks):
             t.setCurrentCell(0,0)
         self.reset_limits()
@@ -865,7 +870,9 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.picks.horizontalHeaderItem(2).setText(self.stat_column.currentText() if self.stat_source.currentIndex() else "Brightest 1%")
         mode = ("all","representative","manual")[self.mode.currentIndex()]
         self.proposals = []
-        if not self.grid_groups:
+        unguided = self.unguided and mode=="manual" and not self.stat_source.currentIndex()
+        self.shortlists = {}
+        if not self.grid_groups and not unguided:
             # Fiji ranks subjects, then highlights the first displayed section of each winner.
             self.shortlists = {}
             for group, rows in guidance.groupby("group",sort=False):
@@ -928,9 +935,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                        row_labels={n:self.captions[n] for n in selected})
         settings = dict(self.base.settings,channels=list(limits),ranges=limits,selection=mode)
         settings["quick_grid"] = bool(self.grid_groups)
+        settings["unguided"] = unguided
+        settings["embedded_measurement"] = self.stat_source.currentIndex()==2 and not self.grid_groups
         settings["orientations"] = {name:action for name,action in self.orientations.items() if name in included}
         settings["source_channels"] = [j+1 for j in active]
         settings["guiding_statistic"] = self.stat_column.currentText() if self.stat_source.currentIndex() and not self.grid_groups else "brightest_mean"
+        if unguided:
+            settings["guiding_statistic"] = "None"
         images = {n:a for n,a in self.view_planes.items() if n in included}
         return replace(self.base,images=images,measurements=data,selected=selected,ranges=limits,settings=settings),options
 

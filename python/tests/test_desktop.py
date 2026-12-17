@@ -1427,3 +1427,57 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
         assert w.pages.currentIndex()==1 and w.result.measurements.group.tolist()==original
     finally:
         w.close()
+
+
+def test_pyflash_measurement(app,tmp_path,monkeypatch):
+    from PySide6.QtWidgets import QFileDialog
+    project=tmp_path/"Counts.fpb.json"
+    monkeypatch.setattr(QFileDialog,"getSaveFileName",lambda *a:(str(project),""))
+    monkeypatch.setattr(QFileDialog,"getOpenFileName",lambda *a:(str(project),""))
+    source=fpb.demo()
+    w=fpb.launch(source)
+    try:
+        ready(w)
+        names=list(w.base.images)
+        for i,key in enumerate(names):
+            w.meta.item(i,1).setText("All")
+            w.meta.item(i,2).setText(f"S{i}")
+        ready(w)
+        values=dict.fromkeys(names,1.)
+        values[names[0]]=100.
+        values[names[2]]=20.
+        with pytest.raises(ValueError):
+            w.set_measurement("Count",{})
+        w.set_measurement("Count",values)
+        w.figure_name="Counts"
+        ready(w)
+        w.steps[2].click()
+        ready(w)
+        assert w.result.selected==[names[2]],w.status.text()
+        assert w.figure_destination(tmp_path)==tmp_path/"Figure Panels"/"Counts"
+        assert w.result.settings["guiding_statistic"]=="Count"
+        assert w.result.measurements.groupby("image").guiding_value.first().to_dict()==values
+        limits=w.result.ranges.copy()
+        w.save_project_button.click()
+        ready(w)
+        assert project.exists(),w.status.text()
+        w.stat_source.setCurrentIndex(0)
+        ready(w)
+        assert "guiding_value" not in w.result.measurements
+        w.open_project_button.click()
+        ready(w)
+        assert w.stat_source.currentIndex()==2,w.status.text()
+        assert w.measurement["values"]==values
+        assert w.result.selected==[names[2]]
+        assert w.result.ranges==limits and w.figure_name=="Counts"
+        from FigurePanelBuilder.wizard_export import quantification
+        assert len(quantification(w.result))==len(names)
+        assert list(w.plot.scores)==["Count"]
+        w.stat_source.setCurrentIndex(0)
+        w.unguided=True
+        w.mode.setCurrentIndex(2)
+        ready(w)
+        assert w.result.settings["unguided"] and not w.plot.isVisible()
+        assert not w.proposals and not w.shortlists
+    finally:
+        w.close()

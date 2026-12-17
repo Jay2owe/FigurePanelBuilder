@@ -9,13 +9,13 @@ from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QImage, QPainter, QColor
 
-from .chooser import Plot, z_scores
+from .chooser import Plot, result_scores
 from .wizard_export import export_bundle
 
 
 def chart_image(result):
     chart = Plot()
-    scores = z_scores(result.measurements)
+    scores = result_scores(result)
     chart.populate(result,SimpleNamespace(scores=scores))
     labels = [f"{channel} · {group}" for channel in scores for group in chart.records.group.unique()]
     width = max(chart.fontMetrics().horizontalAdvance(s) for s in labels)+24
@@ -234,7 +234,7 @@ class ExportPage:
         source = Path(self.source) if isinstance(self.source,(str,Path)) else None
         if source and source.is_file():
             source = source.parent
-        name = source.name if source else "Figure"
+        name = self.figure_name or (source.name if source else "Figure")
         if self.grid_groups:
             name = name+"_Quick_grid" if source else "Quick_grid"
         name = re.sub(r"[^a-zA-Z0-9.-]+","_",name).lstrip(".")[:140].rstrip(".") or "Figure"
@@ -274,7 +274,7 @@ class ExportPage:
             pair = self.calibration_pair(name)
             if pair:
                 calibration[name] = pair
-        chart = chart_image(self.result) if choices["records"] and not self.grid_groups else None
+        chart = chart_image(self.result) if choices["records"] and not self.grid_groups and not self.result.settings.get("unguided") else None
         self.cancel_button.setEnabled(False)
         self.cancelling = Event()
         self.open_output.setEnabled(False)

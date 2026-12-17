@@ -16,6 +16,8 @@ from .layout import compose, color_planes
 def quantification(result):
     """Section observations and pooled channel z scores, as in the chooser."""
     data = result.measurements
+    if result.settings.get("embedded_measurement"):
+        data = data.drop_duplicates("image").assign(channel_index=1,channel=result.settings["guiding_statistic"])
     value = "guiding_value" if "guiding_value" in data else "brightest_mean"
     table = data[["channel_index","channel","group","subject","section","image",value]].copy()
     table.columns = ["ChannelIndex","ChannelName","Group","Subject","Section","SourceImage","SectionValue"]
@@ -43,6 +45,11 @@ def save_records(root, result, records, chart, dpi):
     manifest.to_csv(support/"manifest.csv",index=False)
     source_note = ("Source values are flattened RGB display intensities. Original fluorescence channels cannot be recovered. "
                    if result.settings.get("colour_copies") else "")
+    if result.settings.get("unguided"):
+        data = result.measurements.drop_duplicates("image")
+        data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)
+        (support/"methods.txt").write_text(source_note+"Manual selection without a guiding statistic.\n",encoding="utf8")
+        return
     if result.settings.get("quick_grid"):
         data = result.measurements.drop_duplicates("image")
         data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)

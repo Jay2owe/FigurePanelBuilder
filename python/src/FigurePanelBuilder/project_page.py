@@ -24,7 +24,9 @@ class Projects:
             for i in range(self.channels.rowCount())]
         header = self.channels.verticalHeader()
         stat = None
-        if self.stat_source.currentIndex():
+        if self.stat_source.currentIndex()==2:
+            stat = self.measurement.copy()
+        elif self.stat_source.currentIndex():
             stat = dict(file=str(Path(self.stat_file.text().strip()).resolve()),column=self.stat_column.currentText())
         kind = "demo" if self.source is None else "arrays" if isinstance(self.source,Mapping) else "files"
         return dict(schema="FigurePanelBuilder/1", source_type=kind,
@@ -32,7 +34,7 @@ class Projects:
                     axes=self.active_input[0],projection=PROJECTIONS[self.active_input[1]],
                     recursive=self.recursive.isChecked(),fingerprints=fingerprints(self.base),
                     embedded=self.base.settings.get("embedded_pixel_sizes_um",{}),
-                    metadata=metadata,channels=channels,statistic=stat,
+                    metadata=metadata,channels=channels,statistic=stat,figure_name=self.figure_name,unguided=self.unguided,
                     channel_order=[header.logicalIndex(i) for i in range(header.count())],
                     grid_groups=self.grid_groups.copy(),grid_previous=self.grid_previous,
                     mode=self.mode.currentIndex(),manual=[name for i,name in enumerate(names)
@@ -57,7 +59,7 @@ class Projects:
             return
         finally:
             self.updating = False
-        name,kind = W.QFileDialog.getSaveFileName(self,"Save project","figure-project",
+        name,kind = W.QFileDialog.getSaveFileName(self,"Save project",self.figure_name or "figure-project",
                                                   FILTER+";;Fiji project (*.fpb.xml)")
         if not name:
             return
@@ -95,7 +97,7 @@ class Projects:
                     if not replacement:
                         return
                     source = Path(replacement)
-                if state["statistic"] and not Path(state["statistic"]["file"]).exists():
+                if state["statistic"] and "file" in state["statistic"] and not Path(state["statistic"]["file"]).exists():
                     replacement = W.QFileDialog.getOpenFileName(self,"Locate original CSV","","CSV (*.csv)")[0]
                     if not replacement:
                         return
@@ -146,7 +148,11 @@ class Projects:
         for key in ("order","overrides","orientations","captions","assignments","headings","calibration"):
             setattr(self,key,state[key])
         stat = state["statistic"]
-        if stat:
+        self.figure_name = Path(state.get("figure_name","")).name
+        self.unguided = bool(state.get("unguided",False))
+        if stat and "values" in stat:
+            self.set_measurement(stat["column"],stat["values"])
+        elif stat:
             self.stat_source.setCurrentIndex(1)
             self.stat_file.setText(stat["file"])
             self.stat_column.setCurrentText(stat["column"])

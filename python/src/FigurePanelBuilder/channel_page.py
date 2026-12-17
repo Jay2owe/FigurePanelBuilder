@@ -79,6 +79,9 @@ class ChannelPage:
         depth = row(W.QLabel("Z handling"), self.projection, self.merge)
         depth.addStretch()
         box.addLayout(depth)
+        self.in_measurement = False
+        self.figure_name = ""
+        self.unguided = False
         self.stat_source = combo(["Built-in brightest 1%", "Numeric CSV column"])
         self.stat_file = W.QLineEdit()
         self.stat_file.setPlaceholderText("File or Filename column required")
@@ -94,9 +97,33 @@ class ChannelPage:
         quick.addStretch()
         box.addLayout(quick)
 
+    def set_measurement(self, column, values):
+        """Attach one finite PyFLASH measurement per original image."""
+        if not isinstance(column,str) or not column.strip() or set(values)!=set(self.base.images):
+            raise ValueError("Match the measurement to every original image.")
+        values = {k:float(v) for k,v in values.items()}
+        if not all(math.isfinite(v) for v in values.values()):
+            raise ValueError("Use a finite measurement for every image.")
+        self.unguided = False
+        self.measurement = dict(column=column,values=values)
+        if self.stat_source.count()==2:
+            self.stat_source.addItem("PyFLASH measurement")
+        self.stat_source.setCurrentIndex(2)
+        self.stat_changed()
+
     def stat_changed(self, *_):
-        for field in (self.stat_file, self.stat_column, self.stat_load):
-            field.setEnabled(bool(self.stat_source.currentIndex()))
+        inline = self.stat_source.currentIndex()==2
+        for field in (self.stat_file,self.stat_load):
+            field.setVisible(not inline)
+            field.setEnabled(self.stat_source.currentIndex()==1)
+        self.stat_column.setEnabled(self.stat_source.currentIndex()==1)
+        if inline:
+            if not self.in_measurement:
+                self.csv_column = self.stat_column.currentText()
+            self.stat_column.setCurrentText(self.measurement["column"])
+        elif self.in_measurement:
+            self.stat_column.setCurrentText(self.csv_column)
+        self.in_measurement = inline
         self.changed()
 
     def pick_stat(self):
@@ -125,6 +152,11 @@ class ChannelPage:
         self.channels.setRowCount(len(names))
         self.detected.setText(f"Detected {len(names)} channel{'s' if len(names)!=1 else ''} in the first image")
         self.stat_source.setCurrentIndex(0)
+        self.figure_name = ""
+        self.unguided = False
+        self.measurement = None
+        if self.stat_source.count()>2:
+            self.stat_source.removeItem(2)
         self.stat_changed()
         self.stat_file.clear()
         self.stat_column.clear()
@@ -214,6 +246,9 @@ class ChannelPage:
     def guide_values(self, data):
         if not self.stat_source.currentIndex():
             return data
+        if self.stat_source.currentIndex()==2:
+            data["guiding_value"] = data.image.map(self.measurement["values"])
+            return data.assign(brightest_mean=data.guiding_value)
         path = self.stat_file.text().strip()
         column = self.stat_column.currentText().strip()
         if not path or not column:

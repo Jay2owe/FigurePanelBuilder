@@ -37,7 +37,9 @@ def read_project(path):
 def save_project_file(path,state):
     if path.exists() or path.is_symlink():
         raise FileExistsError("Choose a new project name. Existing projects are protected.")
-    if state["statistic"]:
+    if state["statistic"] and "values" in state["statistic"] and path.name.lower().endswith(".fpb.xml"):
+        raise ValueError("Save an embedded PyFLASH measurement as a Python figure project.")
+    if state["statistic"] and "file" in state["statistic"]:
         state["statistic"]["sha256"] = digest(Path(state["statistic"]["file"]))
     if path.name.lower().endswith(".fpb.xml"):
         from .fiji_project import fiji_bytes
@@ -73,7 +75,7 @@ def load_project_file(state,source):
         from .fiji_project import verify_sources
         verify_sources(state,source)
     stat = state["statistic"]
-    if stat and digest(Path(stat["file"]))!=stat["sha256"]:
+    if stat and "file" in stat and digest(Path(stat["file"]))!=stat["sha256"]:
         raise ValueError("The guiding statistic CSV has changed. Restore the original file.")
     result = _analyze(demo() if source is None else source,recursive=state["recursive"],desktop=True,source_names=state["metadata"],
                       percentiles=(0,100),projection=state["projection"],axes=None if state["axes"]=="Auto" else state["axes"],
