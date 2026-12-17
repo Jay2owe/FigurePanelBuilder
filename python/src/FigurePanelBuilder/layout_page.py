@@ -18,7 +18,7 @@ class LayoutPage:
         self.rows.setMinimumHeight(96)
         self.rows.verticalHeader().setDefaultSectionSize(31)
         self.rows.horizontalHeader().setSectionResizeMode(3, W.QHeaderView.ResizeToContents)
-        self.rows.itemChanged.connect(self.changed)
+        self.rows.itemChanged.connect(self.edit_row_label)
         self.rows.currentCellChanged.connect(self.pick_group)
         box.addWidget(self.rows, 1)
         box.addLayout(row(button("Move up", lambda:self.move_row(-1)),
@@ -88,9 +88,13 @@ class LayoutPage:
                 else:
                     low = 0 if title=="Spacing" or key.endswith("_gap") else 1
                     limits = {"annotation_size":(8,96), "thickness":(1,30)}
+                    if title=="External labels":
+                        limits[key] = (0,200) if key.endswith("_gap") else (6,96)
                     field = self.number(*limits.get(key,(low,128)),default)
                 self.fields[key] = field
                 self.field_defaults[key] = default
+                if title=="External labels" or key=="margin":
+                    continue
                 if title=="Spacing":
                     dialog.add_slider(label,field)
                 elif key=="note_corner":
@@ -126,6 +130,16 @@ class LayoutPage:
                 field.setText(value)
             else:
                 field.setValue(value)
+
+    def edit_row_label(self,item):
+        if not self.updating and item.column()==1:
+            name = self.rows.item(item.row(),0).text()
+            self.captions[name] = item.text() or name
+            self.changed()
+
+    def row_label(self,name):
+        text = self.captions[name]
+        return self.row_defaults.get(name,name) if text==name else text
 
     def pick_group(self, i, *_):
         item = self.rows.item(i,2)

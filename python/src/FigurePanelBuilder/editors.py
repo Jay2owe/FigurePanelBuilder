@@ -121,8 +121,7 @@ class Canvas(W.QWidget):
         if resize and isinstance(key,str):
             field.setValue(size+int(round(delta.y()*self.scale)/2))
         elif resize:
-            change = delta.y() if abs(delta.y())>=abs(delta.x()) else delta.x()
-            field.setValue(max(1,round(size+change)))
+            field.setValue(size+int((round(delta.x())+round(delta.y()))/4))
         elif isinstance(key,tuple):
             if key[0]=="channel":
                 self.owner.fields["header_gap"].setValue(round(header_gap-delta.y()))
@@ -166,12 +165,18 @@ class Editor(W.QDialog):
         if title=="Annotations":
             self.form.addRow(W.QLabel("<b>Label</b>"))
         if title=="External labels":
+            self.form.setSpacing(6)
+            self.form.addRow(W.QLabel("<b>Selected label</b>"))
             self.text = W.QLineEdit()
             self.kind = W.QLabel("Select a label")
+            self.kind.setTextFormat(Qt.PlainText)
+            self.kind.setWordWrap(True)
+            self.kind.setMaximumWidth(288)
             self.form.addRow(self.kind)
             self.form.addRow("Text",self.text)
             self.text.textEdited.connect(self.change_text)
             original = W.QPushButton("Use original")
+            self.reset = original
             original.clicked.connect(self.clear_text)
             self.form.addRow(original)
 
@@ -192,6 +197,7 @@ class Editor(W.QDialog):
         owner = self.owner
         if self.title=="Spacing":
             self.add_slider("Inner gap",self.mirror_spin(owner.gap))
+            self.add_slider("Margin",owner.fields["margin"])
         elif self.title=="Annotations":
             self.form.addRow(W.QLabel("<b>Scale bar</b>"))
             bar = W.QCheckBox("Show scale bar")
@@ -214,7 +220,23 @@ class Editor(W.QDialog):
             snap.setText("Snap dragged objects to corners")
             self.form.addRow(snap)
         else:
-            self.form.addRow("Alignment",self.mirror_combo(owner.align))
+            for heading,visibility,size,rotation,distance in [
+                    ("Group titles","groups","heading",None,None),
+                    ("Column labels","channels","channel","channel_rotation","header_gap"),
+                    ("Row labels","subjects","subject","subject_rotation","label_gap")]:
+                self.form.addRow(W.QLabel(f"<b>{heading}</b>"))
+                control = W.QHBoxLayout()
+                control.addWidget(owner.fields[size])
+                check = owner.fields[visibility]
+                check.setText("Show")
+                check.setAccessibleName("Show "+heading.lower())
+                control.addWidget(check)
+                self.form.addRow("Size (px)",control)
+                if rotation:
+                    self.form.addRow("Orientation",owner.fields[rotation])
+                    self.form.addRow("Distance",owner.fields[distance])
+                else:
+                    self.form.addRow("Alignment",self.mirror_combo(owner.align))
         self.message = W.QLabel()
         self.message.setWordWrap(True)
         self.outer.addWidget(self.message)
@@ -274,7 +296,9 @@ class Editor(W.QDialog):
             self.canvas.populate(image)
 
     def select_text(self,key):
+        self.reset.setEnabled(bool(key))
         if not key:
+            self.kind.setText("Click a label in the preview")
             self.text.clear()
             self.text.setEnabled(False)
             return
@@ -285,10 +309,11 @@ class Editor(W.QDialog):
             w.group_name.setCurrentText(name)
             current = w.heading_text.text()
         elif kind=="subject":
-            current = w.captions[name]
+            current = w.row_label(name)
         else:
             current = w.label_text.get(name,name)
-        self.kind.setText({"heading":"Group title","subject":"Row label","channel":"Column label"}[kind])
+        title = {"heading":"Group title","subject":"Row label","channel":"Column label"}[kind]
+        self.kind.setText(f"{title} · {name}")
         if self.text.text()!=current:
             self.text.setText(current)
 
@@ -301,10 +326,7 @@ class Editor(W.QDialog):
             w.heading_text.setText(text)
             w.edit_heading()
         elif kind=="subject":
-            w.captions[name] = text
-            for i in range(w.rows.rowCount()):
-                if w.rows.item(i,0).text()==name:
-                    w.rows.item(i,1).setText(text)
+            w.captions[name] = text or name
         else:
             w.label_text[name] = text
         w.changed()
@@ -327,7 +349,7 @@ class Editor(W.QDialog):
                 w.free_positions,w.label_text,w.headings,w.captions = self.state
                 w.show_heading(w.group_name.currentText())
                 for i in range(w.rows.rowCount()):
-                    w.rows.item(i,1).setText(w.captions[w.rows.item(i,0).text()])
+                    w.rows.item(i,1).setText(w.row_label(w.rows.item(i,0).text()))
             finally:
                 w.updating = False
             w.changed()

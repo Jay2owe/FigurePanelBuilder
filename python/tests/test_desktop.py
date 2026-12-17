@@ -738,7 +738,28 @@ def test_editors_drag_cancel_and_save(app,tmp_path):
         if os.environ.get("FPB_CAPTURE"):
             assert dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/(dialog.title+".png")))
         canvas = dialog.canvas
+        source = w.rows.item(0,0).text()
+        assert source=="Control_S1" and w.rows.item(0,1).text()=="S1"
+        QTest.mouseClick(canvas,Qt.LeftButton,pos=point(("subject",source)))
+        assert dialog.text.text()=="S1"
+        dialog.text.selectAll()
+        QTest.keyClicks(dialog.text,"Subject one")
+        ready(w)
+        assert w.rows.item(0,1).text()=="Subject one"
+        QTest.mouseClick(dialog.reset,Qt.LeftButton)
+        ready(w)
+        assert dialog.text.text()==w.rows.item(0,1).text()=="S1"
         QTest.mouseClick(canvas,Qt.LeftButton,pos=point(("channel","Nuclei")))
+        assert "Nuclei" in dialog.kind.text()
+        size = w.fields["channel"]
+        assert (size.minimum(),size.maximum())==(6,96)
+        assert w.fields["header_gap"].maximum()==200
+        old = size.value()
+        handle = point(("channel","Nuclei"),True)
+        drag(canvas,handle,handle+QPoint(8,8))
+        assert size.value()==old+int(2*round(8/canvas.scale)/4)
+        size.setValue(old)
+        ready(w)
         dialog.text.selectAll()
         QTest.keyClicks(dialog.text,"DNA")
         w.fields["channel_rotation"].setCurrentIndex(1)

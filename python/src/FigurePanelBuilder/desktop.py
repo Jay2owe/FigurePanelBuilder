@@ -895,15 +895,18 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         if not selected and validating is None and self.pages.currentIndex()>=3:
             raise ValueError("Choose at least one image.")
         data["selected"] = data.image.isin(selected)
-        for i in range(self.rows.rowCount()):
-            key = self.rows.item(i,0).text()
-            self.captions[key] = self.rows.item(i,1).text()
+        self.row_defaults = {rec.image:" ".join(str(v) for v in (rec.subject,rec.section) if str(v))
+                             for rec in data.drop_duplicates("image").itertuples()}
         if [self.rows.item(i,0).text() for i in range(self.rows.rowCount())] != selected:
             self.rows.setRowCount(len(selected))
             for i,name in enumerate(selected):
                 self.rows.setItem(i,0,cell(name,False))
-                self.rows.setItem(i,1,cell(self.captions[name]))
+                self.rows.setItem(i,1,cell(self.row_label(name)))
             self.rows.selectRow(0)
+        else:
+            for i,name in enumerate(selected):
+                if self.rows.item(i,1).text()!=self.row_label(name):
+                    self.rows.item(i,1).setText(self.row_label(name))
         enabled = self.show_bar.isChecked()
         self.pixel.setEnabled(enabled)
         self.length_menu.setEnabled(enabled)

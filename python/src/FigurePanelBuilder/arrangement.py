@@ -22,8 +22,8 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
     lines = {}
     for name, caption in captions.items():
         record = records.loc[name]
-        lines[name] = ([str(record[k]) for k in ("subject", "section") if str(record[k])]
-                       if caption == name else [caption])
+        default = " ".join(str(record[k]) for k in ("subject","section") if str(record[k]))
+        lines[name] = [default if caption==name else caption]
     side = ceil(max((fonts["subject"].getlength(line) for values in lines.values()
                      for line in values), default=0)) + label_gap if design["subjects"] else 0
     if design["subjects"] and vertical:
