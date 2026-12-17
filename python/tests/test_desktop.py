@@ -699,15 +699,34 @@ def test_editors_drag_cancel_and_save(app,tmp_path):
             area = dict(canvas.targets)[key]
             pos = area.bottomRight() if handle else area.center()
             return (canvas.origin+pos*canvas.scale).toPoint()
-        drag(canvas,point("note"),QPoint(canvas.width()-85,85))
+        def destination(x,y,key="note"):
+            area = dict(canvas.targets)[key]
+            return (canvas.origin+canvas.scale*QPointF(
+                canvas.image.width()*x+area.width()/2,
+                canvas.image.height()*y+area.height()/2)).toPoint()
+        from PySide6.QtCore import QPointF
+        drag(canvas,point("note"),destination(.5,.5))
+        assert all(.45<v<.55 for v in w.free_positions["note"])
+        control,_ = dialog.corner_controls["note"]
+        assert control.currentIndex()==-1
+        if os.environ.get("FPB_CAPTURE"):
+            assert dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"annotation-center.png"))
+        QTest.keyClick(control,Qt.Key_Home)
+        ready(w)
+        assert "note" not in w.free_positions
+        assert control.currentText()=="Top left"
+        drag(canvas,point("note"),destination(.95,.05))
+        assert w.free_positions["note"][0]<1
+        drag(canvas,point("note"),destination(.97,.03))
+        assert w.free_positions["note"]==(1,0)
         assert w.fields["note_corner"].currentText()=="Top right"
         w.fields["snap"].setChecked(False)
-        drag(canvas,point("bar"),canvas.rect().center())
+        drag(canvas,point("bar"),destination(.5,.5,"bar"))
         assert .4<w.free_positions["bar"][0]<.6
         before = w.fields["annotation_size"].value()
         p = point("note",True)
         drag(canvas,p,p+QPoint(4,14))
-        assert w.fields["annotation_size"].value()>before
+        assert w.fields["annotation_size"].value()==before+7
         dialog.reject()
         ready(w)
         assert not w.free_positions and w.fields["snap"].isChecked()

@@ -181,29 +181,47 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 center_y = y+(inset if corner.startswith("Top") else height-inset)
                 if "note" in free:
                     fx,fy = free["note"]
-                    left = x+round((width-span)*fx)
-                    center_y = y+round((height-face.size)*fy)+face.size//2
+                    left = x+min(width-span,int(width*fx+.5))
+                    center_y = y+min(height-face.size,int(height*fy+.5))+face.size//2
                 if first:
                     controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
                 text(left,center_y,note,fill=design["ink"],face=face)
-            if scale_bar_um is not None:
+            if scale_bar_um is not None and design:
+                thickness = design["thickness"]
+                inset = max(8,design["annotation_size"]//2)
+                corner = design["bar_corner"]
+                if "bar" in free:
+                    fx,fy = free["bar"]
+                    bx = min(width-length,int(width*fx+.5))
+                    by = min(height-thickness,int(height*fy+.5))
+                else:
+                    bx = inset if corner.endswith("left") else width-inset-length
+                    by = inset if corner.startswith("Top") else height-inset-thickness
+                face = _font(max(8,int(design["annotation_size"]*.78+.5)))[0]
+                caption = f"{scale_bar_um:g} um"
+                span = math.ceil(face.getlength(caption))
+                tx = min(width-span,max(0,bx+(length-span)//2))
+                ty = by+thickness+3 if by+thickness//2<height//2 else by-4-face.size
+                if length>width-2*inset or not 0<=ty<=height-face.size or span>width:
+                    raise ValueError(f"Scale label does not fit {name}. Reduce the label size or move the bar.")
+                if first:
+                    controls["bar"] = (bx,by,length,thickness)
+                ink = design["ink"]
+                draw.rectangle(((x+bx)*scale,(y+by)*scale,(x+bx+length)*scale-1,
+                                (y+by+thickness)*scale-1),fill=ink)
+                svg.append(f'<rect x="{x+bx}" y="{y+by}" width="{length}" height="{thickness}" fill="{ink}"/>')
+                text(x+tx,y+ty+face.size//2,caption,fill=ink,face=face)
+            elif scale_bar_um is not None:
                 face, unicode_units = _font(min(16,size))
                 caption = f"{scale_bar_um:g} " + ("µm" if unicode_units else "um")
                 box = max(length, math.ceil(face.getlength(caption))) + 12
                 if box > width - 8:
                     raise ValueError("Scale label does not fit")
                 cx = x + width - 5 - box//2
-                corner = design["bar_corner"] if design else "Bottom right"
-                if corner.endswith("left"):
-                    cx = x + 5 + box//2
-                bottom = y+41 if corner.startswith("Top") else y+height
-                if "bar" in free:
-                    fx,fy = free["bar"]
-                    cx = x+round((width-box)*fx)+box//2
-                    bottom = y+round((height-36)*fy)+41
+                bottom = y+height
                 if first:
                     controls["bar"] = (cx-x-box//2,bottom-y-41,box,36)
-                thickness = design["thickness"] if design else 3
+                thickness = 3
                 for left, top, rw, rh, color in [
                     (cx-box//2, bottom-41, box, 36, "black"),
                     (cx-length//2, bottom-11-thickness, length, thickness, "white")]:

@@ -1,5 +1,6 @@
 """Interactive previews for editing layout labels and scale bars."""
 from copy import deepcopy
+from math import hypot
 from PySide6 import QtWidgets as W
 from PySide6.QtCore import Qt, QRectF, QPointF
 from PySide6.QtGui import QColor, QPainter, QPen
@@ -117,7 +118,9 @@ class Canvas(W.QWidget):
         start,area,resize,field,size,header_gap,label_gap = self.drag
         delta = pos-start
         key = self.selected
-        if resize:
+        if resize and isinstance(key,str):
+            field.setValue(size+int(round(delta.y()*self.scale)/2))
+        elif resize:
             change = delta.y() if abs(delta.y())>=abs(delta.x()) else delta.x()
             field.setValue(max(1,round(size+change)))
         elif isinstance(key,tuple):
@@ -126,15 +129,16 @@ class Canvas(W.QWidget):
             if key[0]=="subject":
                 self.owner.fields["label_gap"].setValue(round(label_gap-delta.x()))
         else:
-            x = (area.x()+delta.x())/max(1,self.image.width()-area.width())
-            y = (area.y()+delta.y())/max(1,self.image.height()-area.height())
-            if self.owner.fields["snap"].isChecked():
+            x = (area.x()+delta.x())/self.image.width()
+            y = (area.y()+delta.y())/self.image.height()
+            x,y = min(1,max(0,x)),min(1,max(0,y))
+            # Fiji measures distance in fractions of the image dimensions.
+            if self.owner.fields["snap"].isChecked() and hypot(min(x,1-x),min(y,1-y)) <= .06:
                 corner = ("Top" if y<.5 else "Bottom")+(" left" if x<.5 else " right")
-                self.owner.free_positions.pop(key,None)
                 control = self.owner.fields["note_corner"] if key=="note" else self.owner.bar_corner
                 control.setCurrentText(corner)
-            else:
-                self.owner.free_positions[key] = (min(1,max(0,x)),min(1,max(0,y)))
+                x,y = round(x),round(y)
+            self.owner.free_positions[key] = (x,y)
             self.owner.changed()
 
     def mouseReleaseEvent(self,event):
@@ -158,6 +162,9 @@ class Editor(W.QDialog):
         self.form = W.QFormLayout()
         self.body.addLayout(self.form)
         self.form.setSpacing(9)
+        self.corner_controls = {}
+        if title=="Annotations":
+            self.form.addRow(W.QLabel("<b>Label</b>"))
         if title=="External labels":
             self.text = W.QLineEdit()
             self.kind = W.QLabel("Select a label")
@@ -186,18 +193,26 @@ class Editor(W.QDialog):
         if self.title=="Spacing":
             self.add_slider("Inner gap",self.mirror_spin(owner.gap))
         elif self.title=="Annotations":
+            self.form.addRow(W.QLabel("<b>Scale bar</b>"))
             bar = W.QCheckBox("Show scale bar")
             bar.toggled.connect(owner.show_bar.setChecked)
             owner.show_bar.toggled.connect(bar.setChecked)
             bar.setChecked(owner.show_bar.isChecked())
             self.form.addRow(bar)
-            lengths = combo(["1","2","5","10","20","25","50","100","200","500"])
+            lengths = combo([owner.length_menu.itemText(i) for i in range(owner.length_menu.count())])
+            lengths.setInsertPolicy(W.QComboBox.NoInsert)
+            lengths.setToolTip("Choose a length or type a custom value in micrometres.")
             lengths.setEditable(True)
             lengths.setCurrentText(owner.length.text())
             lengths.currentTextChanged.connect(owner.length.setText)
             owner.length.textChanged.connect(lengths.setCurrentText)
             self.form.addRow("Length (µm)",lengths)
-            self.form.addRow("Corner",self.mirror_combo(owner.bar_corner))
+            self.form.addRow("Thickness",owner.fields["thickness"])
+            self.form.addRow("Corner",self.corner_control("bar",owner.bar_corner))
+            self.form.addRow(W.QLabel("<b>Canvas</b>"))
+            snap = owner.fields["snap"]
+            snap.setText("Snap dragged objects to corners")
+            self.form.addRow(snap)
         else:
             self.form.addRow("Alignment",self.mirror_combo(owner.align))
         self.message = W.QLabel()
@@ -208,6 +223,19 @@ class Editor(W.QDialog):
         buttons.rejected.connect(self.reject)
         self.outer.addWidget(buttons)
         self.ok = buttons.button(W.QDialogButtonBox.Ok)
+
+    def corner_control(self,key,field):
+        copy = W.QComboBox()
+        copy.addItems([field.itemText(i) for i in range(field.count())])
+        copy.setPlaceholderText("Free position")
+        copy.activated.connect(lambda i: self.set_corner(key,field,i))
+        self.corner_controls[key] = (copy,field)
+        return copy
+
+    def set_corner(self,key,field,index):
+        self.owner.free_positions.pop(key,None)
+        field.setCurrentIndex(index)
+        self.owner.changed()
 
     def mirror_combo(self,field):
         copy = W.QComboBox()
@@ -235,7 +263,12 @@ class Editor(W.QDialog):
 
     def refresh(self,image):
         self.ok.setEnabled(image is not None)
+        for key,(copy,field) in self.corner_controls.items():
+            position = self.owner.free_positions.get(key)
+            free = position and any(v not in (0,1) for v in position)
+            copy.setCurrentIndex(-1 if free else field.currentIndex())
         self.message.setText("Adjust spacing across the whole figure." if self.canvas is None else
+                             "Drag to move. Drag a yellow handle up or down to resize." if self.title=="Annotations" else
                              "Drag labels to move them. Drag a yellow handle to resize.")
         if self.canvas and image:
             self.canvas.populate(image)

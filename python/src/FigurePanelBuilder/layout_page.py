@@ -66,9 +66,9 @@ class LayoutPage:
                                  ("subject_rotation","Row orientation",["Horizontal","Rotate left","Rotate right"]),
                                  ("label_gap","Row distance",6),
                                  ("subjects","Show subject and section",True),("subject","Subject size",14)]),
-            ("Annotations", [("mode","Panel label",["None","Channel name","Image name","Group + subject","Custom"]),
+            ("Annotations", [("mode","Mode",["None","Channel name","Image name","Group + subject","Custom"]),
                              ("custom","Custom text","{channel}"),("note_corner","Label position",CORNERS[2:]+CORNERS[:2]),
-                             ("ink","Label colour",["white","black","yellow"]),("annotation_size","Label size",18),
+                             ("annotation_size","Font (px)",18),("ink","Colour",["white","black","yellow"]),
                              ("thickness","Bar thickness",6),("snap","Snap dragged objects to corners",True)])]:
             dialog = Editor(self,title)
             self.dialogs[title] = dialog
@@ -84,18 +84,25 @@ class LayoutPage:
                 elif isinstance(default,str):
                     field = W.QLineEdit(default)
                     field.textChanged.connect(self.changed)
-                    form.addRow(W.QLabel("{channel}   {image}   {group}   {subject}   {section}"))
+                    field.setToolTip("Use {channel}, {image}, {group}, {subject} or {section}.")
                 else:
-                    field = self.number(0 if title=="Spacing" or key.endswith("_gap") else 1, 9 if key=="thickness" else 128, default)
+                    low = 0 if title=="Spacing" or key.endswith("_gap") else 1
+                    limits = {"annotation_size":(8,96), "thickness":(1,30)}
+                    field = self.number(*limits.get(key,(low,128)),default)
                 self.fields[key] = field
                 self.field_defaults[key] = default
                 if title=="Spacing":
                     dialog.add_slider(label,field)
-                else:
+                elif key=="note_corner":
+                    field.setParent(dialog)
+                    field.hide()
+                    form.addRow(label,dialog.corner_control("note",field))
+                elif key not in {"snap","thickness"}:
                     form.addRow(label,field)
             dialog.complete()
         self.fields["note_corner"].currentTextChanged.connect(lambda: self.free_positions.pop("note",None))
         self.bar_corner.currentTextChanged.connect(lambda: self.free_positions.pop("bar",None))
+        self.bar_corner.activated.connect(lambda: self.dialogs["Annotations"].set_corner("bar",self.bar_corner,self.bar_corner.currentIndex()))
         box.addLayout(row(button("Spacing…",self.dialogs["Spacing"].show),
                           button("External labels…",self.dialogs["External labels"].show)))
         box.addLayout(row(button("Annotations…",self.dialogs["Annotations"].show),
