@@ -71,6 +71,30 @@ def overview_bar(source_width, pixel_size, length_um, width, inset):
     return length if 4 <= length <= width-2*inset else None
 
 
+def bar_placement(width,height,style,inset,length,length_um,font_size,bar_size,corner,position):
+    """Place the complete line and its caption inside the image, before rendering any channel."""
+    thickness = max(1,int(bar_size*style+.5))
+    if position is not None:
+        fx,fy = position
+        bx = max(0,min(width-length,int(width*fx+.5)))
+        by = max(0,min(height-thickness,int(height*fy+.5)))
+        below = by+thickness//2 < height//2
+    else:
+        bx = inset if corner.endswith("left") else width-inset-length
+        below = corner.startswith("Top")
+        by = inset if below else height-inset-thickness
+    face = _font(int(max(8,int(font_size*.78+.5))*style+.5),True)[0]
+    caption = f"{format_length(length_um)} um"
+    span = math.ceil(face.getlength(caption))
+    ascent,descent = face.getmetrics()
+    line = ascent+descent
+    tx = min(width-span,max(0,bx+int((length-span)/2)))
+    top = by+thickness+max(1,int(3*style+.5)) if below else by-max(1,int(4*style+.5))-line
+    if span>width or by<0 or by+thickness>height or top<0 or top+line>height:
+        return None
+    return bx,by,thickness,tx,top+line//2,caption,face
+
+
 def preview_scale(width, height):
     # Bound the extra backing store for large Quick grids. Exports use their own scale.
     return 2 if width*height <= 4_000_000 else 1
@@ -192,10 +216,16 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 raise ValueError("Scale bars require positive scale_bar_um and pixel_size_um")
             if design:
                 length = None if px is None else overview_bar(originals.shape[2],px,scale_bar_um,width,inset_px)
-                if length is None:
+                placement = None if length is None else bar_placement(
+                    width,height,style,inset_px,length,scale_bar_um,design["annotation_size"],
+                    design["thickness"],design["bar_corner"],design.get("free_positions",{}).get("bar"))
+                if placement is None:
+                    if not partial and length is not None:
+                        raise ValueError(f"Scale label does not fit {name}. Reduce the label size or move the bar.")
                     if not partial:
                         raise ValueError(f"Scale bar does not fit {name}. Check Layout → Calibration.")
-                    omitted[name] = "Missing pixel size" if px is None else "Bar does not fit"
+                    omitted[name] = ("Missing pixel size" if px is None else
+                                     "Bar does not fit" if length is None else "Caption does not fit")
                     draw_bar = False
             else:
                 length = round(width * scale_bar_um / (px * originals.shape[2]))
@@ -257,30 +287,14 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
                 text(left,center_y,note,fill=design["ink"],face=face)
             if draw_bar and design:
-                thickness = max(1,int(design["thickness"]*style+.5))
-                inset = inset_px
-                corner = design["bar_corner"]
-                if "bar" in free:
-                    fx,fy = free["bar"]
-                    bx = min(width-length,int(width*fx+.5))
-                    by = min(height-thickness,int(height*fy+.5))
-                else:
-                    bx = inset if corner.endswith("left") else width-inset-length
-                    by = inset if corner.startswith("Top") else height-inset-thickness
-                face = _font(int(max(8,int(design["annotation_size"]*.78+.5))*style+.5),True)[0]
-                caption = f"{format_length(scale_bar_um)} um"
-                span = math.ceil(face.getlength(caption))
-                tx = min(width-span,max(0,bx+(length-span)//2))
-                ty = by+thickness+3 if by+thickness//2<height//2 else by-4-face.size
-                if length>width-2*inset or not 0<=ty<=height-face.size or span>width:
-                    raise ValueError(f"Scale label does not fit {name}. Reduce the label size or move the bar.")
+                bx,by,thickness,tx,ty,caption,face = placement
                 if first:
                     controls["bar"] = (bx,by,length,thickness)
                 ink = design["ink"]
                 draw.rectangle(((x+bx)*scale,(y+by)*scale,(x+bx+length)*scale-1,
                                 (y+by+thickness)*scale-1),fill=ink)
                 svg.append(f'<rect x="{x+bx}" y="{y+by}" width="{length}" height="{thickness}" fill="{ink}"/>')
-                text(x+tx,y+ty+face.size//2,caption,fill=ink,face=face)
+                text(x+tx,y+ty,caption,fill=ink,face=face)
             elif draw_bar:
                 face, unicode_units = _font(min(16,size))
                 caption = f"{format_length(scale_bar_um)} " + ("µm" if unicode_units else "um")

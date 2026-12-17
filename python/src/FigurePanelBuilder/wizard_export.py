@@ -87,10 +87,21 @@ def save_records(root, result, records, chart, layout, destination, calibration,
 
 def write_channel(writer, image, labels, pixel):
     resolution = {}
+    metadata = {"Labels":list(labels)}
     if pixel:
-        resolution = dict(resolution=(10000/pixel[0],10000/pixel[1]),resolutionunit="CENTIMETER")
+        # Each TIFF resolution is the ratio of two unsigned 32-bit integers.
+        # ImageJ can also use the physical unit from the stack description.
+        limit = 2**32-1
+        for factor,tag,unit in ((10000,"CENTIMETER","um"),(1,"NONE","um"),(.001,"NONE","nm")):
+            values = tuple(factor/size for size in pixel)
+            if all(1/limit <= value <= limit for value in values):
+                resolution = dict(resolution=values,resolutionunit=tag)
+                metadata["unit"] = unit
+                break
+        else:
+            raise ValueError("Pixel dimensions cannot be represented in the TIFF stack. Check Calibration.")
     writer.write(np.asarray(image),contiguous=True,photometric="rgb",
-                 metadata={"Labels":list(labels), **({"unit":"um"} if pixel else {})},
+                 metadata=metadata,
                  **resolution)
 
 

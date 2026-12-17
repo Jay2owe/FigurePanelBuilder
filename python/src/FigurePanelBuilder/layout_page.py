@@ -295,7 +295,7 @@ class LayoutPage:
 
     def calibrate(self):
         from .desktop import button, cell, label, row, table
-        from .layout import format_length, overview_geometry, overview_bar
+        from .layout import format_length, overview_geometry, overview_bar, bar_placement
         dialog = W.QDialog(self)
         dialog.setWindowTitle("Edit calibration")
         dialog.resize(min(960,self.screen().availableGeometry().width()-40),min(580,195+35*self.rows.rowCount()))
@@ -361,9 +361,13 @@ class LayoutPage:
             shape = self.base.images[name].shape[-2:]
             if self.swaps_axes(name):
                 shape,pair = shape[::-1],pair[::-1]
-            width,_,_,inset = overview_geometry(shape,self.width_px.value(),self.fields["annotation_size"].value())
+            size = self.fields["annotation_size"].value()
+            width,height,style,inset = overview_geometry(shape,self.width_px.value(),size)
             pixels = overview_bar(shape[1],pair[0],length,width,inset)
-            return f"{pixels} px" if pixels is not None else "Does not fit"
+            if pixels is None or bar_placement(width,height,style,inset,pixels,length,size,
+                    self.fields["thickness"].value(),self.bar_corner.currentText(),self.free_positions.get("bar")) is None:
+                return "Does not fit"
+            return f"{pixels} px"
 
         def update_size(i, column):
             if column not in (1,2):

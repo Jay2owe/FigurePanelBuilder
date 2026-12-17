@@ -145,7 +145,7 @@ Drag a yellow handle up or down to change the font size or bar thickness. Choose
 
 In **Layout**, choose **Calibration…**. Each row represents a selected image. **Original size** shows the width × height of one pixel before rotation. The demo uses a **Shared** size of 0.5 µm per pixel.
 
-**Bar width** shows the length in overview pixels after rotation, before export scaling. **Needs size** means the source has no calibration. **Does not fit** means the bar would be shorter than four pixels or extend into the margins. Adjust the bar length or cell size in Layout, then check the label in the preview.
+**Bar width** shows the length in overview pixels after rotation, before export scaling. **Needs size** means the source has no calibration. **Does not fit** means the bar would be shorter than four pixels, extend into the margins or leave too little room for its caption. Adjust the length or cell size in **Layout**. If **Export** reports **Caption does not fit**, try a smaller font in **Annotations** or move the bar to a corner. The app omits the line and caption together.
 
 New desktop projects start with **Scale bar** on. If only some images have pixel sizes, the preview shows bars on the calibrated images where they fit. **Export** lists each omission and its reason. Turn off **Scale bar** to remove all bars.
 

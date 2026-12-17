@@ -1351,6 +1351,41 @@ def test_export_report_tracks_figure_edits(app,tmp_path,monkeypatch):
         w.close()
 
 
+def check_imagej_stacks(tmp_path,stacks,pixel_um):
+    if os.environ.get("FPB_IMAGEJ_JAR"):
+        # Keep JVM startup and its Windows exception handlers outside the Qt process.
+        import subprocess
+        source=tmp_path/"CheckStacks.java"
+        source.write_text("""
+class CheckStacks {
+    public static void main(String[] paths) {
+        if (paths.length<2) throw new AssertionError("No stacks supplied");
+        double expected=Double.parseDouble(paths[0]);
+        for (int i=1;i<paths.length;i++) {
+            String path=paths[i];
+            ij.ImagePlus image=ij.IJ.openImage(path);
+            if (image==null) throw new AssertionError(path);
+            try {
+                ij.measure.Calibration cal=image.getCalibration();
+                double factor="nm".equals(cal.getUnit()) ? .001 : 1.;
+                if (image.getNChannels()!=2 || image.getNSlices()!=1 || image.getNFrames()!=1 ||
+                    !"Nuclei".equals(image.getStack().getSliceLabel(1)) ||
+                    !"Signal".equals(image.getStack().getSliceLabel(2)) ||
+                    !("um".equals(cal.getUnit()) || "µm".equals(cal.getUnit()) || "nm".equals(cal.getUnit())) ||
+                    !(Math.abs(cal.pixelWidth*factor/expected-1)<1e-6 && Math.abs(cal.pixelHeight*factor/expected-1)<1e-6))
+                    throw new AssertionError("Incorrect stack dimensions, labels or calibration for "+path);
+            } finally {
+                image.close();
+            }
+        }
+    }
+}
+""","utf8")
+        subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+            "-Xmx256m","-Dfile.encoding=UTF-8","-cp",os.environ["FPB_IMAGEJ_JAR"],str(source),str(pixel_um),*stacks],
+            cwd=tmp_path,timeout=30,check=True,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+
+
 def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
     from PySide6.QtTest import QTest
     import pandas as pd
@@ -1450,35 +1485,7 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
                     with Image.open(support/"panels"/(stem+"_"+label+".png")) as rendered:
                         assert np.array_equal(plane,np.asarray(rendered))
             stacks.append(str(stack_path))
-        if os.environ.get("FPB_IMAGEJ_JAR"):
-            # Keep JVM startup and its Windows exception handlers outside the Qt process.
-            import subprocess
-            source=tmp_path/"CheckStacks.java"
-            source.write_text("""
-class CheckStacks {
-    public static void main(String[] paths) {
-        if (paths.length==0) throw new AssertionError("No stacks supplied");
-        for (String path : paths) {
-            ij.ImagePlus image=ij.IJ.openImage(path);
-            if (image==null) throw new AssertionError(path);
-            try {
-                ij.measure.Calibration cal=image.getCalibration();
-                if (image.getNChannels()!=2 || image.getNSlices()!=1 || image.getNFrames()!=1 ||
-                    !"Nuclei".equals(image.getStack().getSliceLabel(1)) ||
-                    !"Signal".equals(image.getStack().getSliceLabel(2)) ||
-                    !("um".equals(cal.getUnit()) || "µm".equals(cal.getUnit())) ||
-                    !(Math.abs(cal.pixelWidth-.5)<5e-7 && Math.abs(cal.pixelHeight-.5)<5e-7))
-                    throw new AssertionError("Incorrect stack dimensions, labels or calibration for "+path);
-            } finally {
-                image.close();
-            }
-        }
-    }
-}
-""","utf8")
-            subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
-                "-Xmx256m","-Dfile.encoding=UTF-8","-cp",os.environ["FPB_IMAGEJ_JAR"],str(source),*stacks],
-                cwd=tmp_path,timeout=30,check=True,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+        check_imagej_stacks(tmp_path,stacks,.5)
         assert (support/"methods.txt").is_file()
         for box in w.formats.values():
             if box.isChecked():
@@ -2452,6 +2459,66 @@ def test_partial_scale_bar_export(app,tmp_path,monkeypatch):
         w.steps[4].click()
         ready(w)
         assert not w.bar_warning.isVisible() and not w.bar_warning.toPlainText()
+    finally:
+        w.close()
+
+
+def test_caption_wider_than_image(app,tmp_path):
+    from xml.etree import ElementTree
+    from PySide6 import QtWidgets as W
+    from PySide6.QtCore import QTimer
+    from FigurePanelBuilder.layout import compose
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        # Same length and 10-pixel line as Fiji PanelWriterTest, within the desktop's cell-size range.
+        length=1.23456789012345e-10
+        w.width_px.setValue(100)
+        w.fields["mode"].setCurrentIndex(0)
+        w.pixel.setText(str(length/10))
+        w.length.setText(str(length))
+        ready(w)
+        assert w.result is not None,w.status.text()
+        omitted=dict.fromkeys(w.result.selected,"Caption does not fit")
+        assert w.layout_image.info["omitted_bars"]==omitted
+        seen=[]
+        def inspect():
+            dialog=app.activeModalWidget()
+            grid=dialog.findChild(W.QTableWidget)
+            seen.extend(grid.item(i,4).text() for i in range(grid.rowCount()))
+            dialog.reject()
+        QTimer.singleShot(30,inspect)
+        w.calibrate()
+        assert seen==["Does not fit"]*len(omitted)
+        opts=dict(w.options)
+        opts["width"]=opts.pop("panel_width")
+        image,svg,_,_=compose(w.result,**opts)
+        plain,_,_,_=compose(w.result,**dict(opts,scale_bar_um=None))
+        assert np.array_equal(image,plain)
+        with pytest.raises(ValueError,match="Scale label does not fit"):
+            compose(w.result,**dict(opts,design=dict(opts["design"],allow_partial_bars=False)))
+        w.steps[4].click()
+        ready(w)
+        assert "Caption does not fit" in w.bar_warning.toPlainText()
+        if os.environ.get("FPB_CAPTURE"):
+            w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"wide-caption.png"))
+        out=tmp_path/"caption"
+        w.destination.setText(str(out))
+        w.build_button.click()
+        ready(w)
+        assert w.open_output.isEnabled(),w.status.text()
+        assert json.loads((out/"settings.json").read_text("utf8"))["omitted_bars"]==omitted
+        assert not any((node.text or "").endswith(" um") for node in ElementTree.parse(out/"figure.svg").iter())
+        from FigurePanelBuilder.calibration import pixel_pair
+        stacks=list(out.rglob("*_channels.tif"))
+        assert len(stacks)==len(omitted)
+        check_imagej_stacks(tmp_path,stacks,length/10)
+        for path in stacks:
+            with tifffile.TiffFile(path) as stack:
+                assert stack.imagej_metadata["unit"]=="nm"
+                np.testing.assert_allclose(pixel_pair(stack,0),[length/10]*2,rtol=1e-7,atol=0)
     finally:
         w.close()
 
