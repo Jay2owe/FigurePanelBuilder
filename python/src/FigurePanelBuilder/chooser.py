@@ -331,6 +331,22 @@ class SectionGrid(W.QTableWidget):
         super().__init__()
         self.owner = owner
 
+    def fit_tiles(self):
+        count = self.columnCount()-2
+        if count<1:
+            return
+        width = self.viewport().width()
+        spine = 78 if width<600 else 92
+        tools = 66
+        side = max(96,min(196,(width-spine-tools)//count))
+        self.setColumnWidth(0,spine)
+        self.setColumnWidth(count+1,tools)
+        self.verticalHeader().setDefaultSectionSize(side)
+
+    def resizeEvent(self,event):
+        super().resizeEvent(event)
+        self.fit_tiles()
+
     def keyPressEvent(self, event):
         w = self.owner
         key = event.key()
@@ -614,12 +630,11 @@ class ChoicePage:
             header = grid.horizontalHeader()
             header.setSectionResizeMode(W.QHeaderView.Stretch)
             header.setMinimumSectionSize(54)
-            for col, size in ((0,100),(len(titles)+1,92)):
+            for col in (0,len(titles)+1):
                 header.setSectionResizeMode(col,W.QHeaderView.Fixed)
-                grid.setColumnWidth(col,size)
+            grid.fit_tiles()
             grid.setRowCount(len(self.cards.names))
             for row, name in enumerate(self.cards.names):
-                grid.setRowHeight(row,130)
                 rec = records.loc[name]
                 selected = name in self.result.selected
                 title = f"{rec.subject}\n{rec.section}".strip()
@@ -634,7 +649,9 @@ class ChoicePage:
                     panel = Tile(pixmap(image),selected)
                     grid.setCellWidget(row,col,panel)
                 tools = W.QWidget()
+                tools.setStyleSheet("QPushButton { padding: 1px; min-width: 0px; min-height: 21px; }")
                 controls = W.QGridLayout(tools)
+                controls.setAlignment(Qt.AlignCenter)
                 controls.setContentsMargins(3,3,3,3)
                 controls.setSpacing(2)
                 for k,(symbol,action) in enumerate((("L","rotate-left"),("R","rotate-right"),
@@ -698,12 +715,13 @@ class Tile(W.QWidget):
 
     def paintEvent(self, event):
         p = QPainter(self)
-        p.fillRect(self.rect(),QColor("#106b70" if self.selected else "#e3e9ef"))
+        p.fillRect(self.rect(),QColor("#cae8e7" if self.selected else "#f5f7fa"))
         rect = self.rect().adjusted(3,3,-3,-3)
-        p.fillRect(rect,Qt.black)
         size = self.image.size().scaled(rect.size(),Qt.KeepAspectRatio)
         rect.setSize(size)
         rect.moveCenter(self.rect().center())
+        if self.selected:
+            p.fillRect(rect.adjusted(-2,-2,2,2),QColor("#106b70"))
         p.setRenderHint(QPainter.SmoothPixmapTransform)
         p.drawPixmap(rect,self.image)
         p.end()
@@ -728,10 +746,10 @@ class SectionCell(W.QWidget):
         for i,line in enumerate(self.title.splitlines()[:2]):
             p.drawText(4,18+18*i,fm.elidedText(line,Qt.ElideMiddle,self.width()-8))
         status = "Selected" if self.selected else "Suggested" if self.suggested else ""
-        p.drawText(4,self.height()-6,status)
+        p.drawText(4,self.height()-6,fm.elidedText(status,Qt.ElideRight,self.width()-6))
         channels = list(self.cards.scores.values())
         if len(channels)<=8:
-            top,bottom = 42,self.height()-26
+            top,bottom = (42 if "\n" in self.title else 25),self.height()-24
             center = (top+bottom)/2
             p.setPen(QColor("#848a90"))
             p.drawLine(7,int(center),self.width()-7,int(center))

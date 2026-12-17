@@ -1037,6 +1037,8 @@ def test_four_channels_scroll_without_overlap(app):
         ready(w)
         assert len(w.rails)==4
         assert w.grid.horizontalScrollBar().maximum()==0
+        assert w.grid.columnWidth(1)>=63
+        assert w.grid.rowHeight(0)<=105
         for rail in w.rails:
             assert rail.histogram.geometry().bottom()<rail.sliders[0].geometry().top()
             assert rail.edits[0].geometry().bottom()<rail.height()
