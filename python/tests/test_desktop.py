@@ -683,6 +683,11 @@ def test_versioned_statistic_and_paths(app,tmp_path,monkeypatch):
         assert list(w.plot.scores)==["Count"] and len(w.plot.points)==3
         if os.environ.get("FPB_CAPTURE"):
             assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"csv-guide.png"))
+            from zipfile import ZipFile, ZIP_DEFLATED
+            with ZipFile(Path(os.environ["FPB_CAPTURE"])/"csv-guide.zip","w",compression=ZIP_DEFLATED) as archive:
+                archive.write(path,"labels.csv")
+                for name in names:
+                    archive.write(folder/name,"Practice sections/"+name)
         w.steps[4].click()
         ready(w)
         folder=tmp_path/"guided"

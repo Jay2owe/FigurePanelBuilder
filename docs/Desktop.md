@@ -55,6 +55,15 @@ For depth stacks, **Maximum projection** keeps the brightest pixel at each posit
 
 **Guiding statistic** controls the suggested selection. The default averages the brightest 1% of pixels per image and channel. To use your own values, select **Numeric CSV column**, choose a file with a `File`, `Filename` or `image` column matching the source names, and choose a numeric column. Supply one value per included image. The comparison chart and group table show the imported value once per image, even when the image has several channels. The original channel measurements remain available. If two files share a name, include their subfolders, for example `left/S1.tif` and `right/S1.tif`.
 
+### Choose by counts from a spreadsheet
+
+1. Download and extract the [practice images and counts](practice-sections.zip).
+2. In **Images**, tick **Include subfolders** and **Browse** to the extracted `Practice sections` folder. Choose **Import CSV** and open `labels.csv` from the download.
+3. In **Channels**, set **Guiding statistic** to **Numeric CSV column**. Choose **Browse…**, open the same `labels.csv` and select **Count**.
+4. Open **Choose images**. The three counts are 1, 18 and 19. Subject **002** has the count closest to the group mean, so the editor suggests `b/S1.tif`. The chart shows the counts on a standardised scale.
+
+![Three Count points above the two image channels, with subject 002 selected and its merged image on the right](desktop-guiding-count.png)
+
 ### Choose by a PyFLASH measurement
 
 After measuring the practice images in PyFLASH, open **Results → Open FigurePanelBuilder editor**. Select **Existing result**, choose **Count**, enter **Cell counts** as the save name and choose **Assign conditions**. In **Channels**, check that **Guiding statistic** shows **PyFLASH measurement** and the column is **Count**.
