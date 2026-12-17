@@ -1,4 +1,5 @@
 """Export controls mirror the final step of the Fiji wizard."""
+from collections.abc import Mapping
 from functools import partial
 from pathlib import Path
 from threading import Event
@@ -161,6 +162,8 @@ class ExportPage:
         self.inline_build.setEnabled(self.build_button.isEnabled())
         items = [f"{pixmap.width()*scale} × {pixmap.height()*scale} px   ·   "+", ".join(formats),
                  f"{len(self.result.selected)} of {len(self.result.images)} images selected"]
+        if isinstance(self.source,Mapping):
+            items.append("Editable project · reopen with the same source images")
         self.formats["panels"].setEnabled("PNG" in formats or "TIFF" in formats)
         if self.formats["panels"].isChecked():
             if "PNG" in formats:
@@ -283,6 +286,7 @@ class ExportPage:
             if pair:
                 calibration[name] = pair
         chart = chart_image(self.result) if choices["records"] and not self.grid_groups and not self.result.settings.get("unguided") else None
+        project = self.project_state() if isinstance(self.source,Mapping) else None
         self.cancel_button.setEnabled(False)
         self.cancelling = Event()
         self.open_output.setEnabled(False)
@@ -303,6 +307,6 @@ class ExportPage:
                    else "image-metadata" for name in calibration}
         sources = dict(colours=colours,calibration=origins)
         work = partial(export_bundle,path,self.result,self.options,choices,calibration,
-                       chart,self.cancelling,self.export_progress.emit,sources,self.source)
+                       chart,self.cancelling,self.export_progress.emit,sources,self.source,project=project)
         self.start(work,self.saved,"Writing figure…")
         self.pages.setEnabled(True)

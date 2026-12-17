@@ -2086,6 +2086,22 @@ def test_pyflash_measurement(app,tmp_path,monkeypatch):
         assert w.measurement["values"]==values
         assert w.result.selected==[names[2]]
         assert w.result.ranges==limits and w.figure_name=="Counts"
+        w.steps[4].click()
+        ready(w)
+        w.destination.setText(str(tmp_path))
+        w.formats["records"].setChecked(False)
+        w.build_button.click()
+        ready(w)
+        project=tmp_path/"Figure Panels"/"Counts"/"figure.fpb.json"
+        assert project.exists(),w.status.text()
+        w=open_another(w)
+        assert w.pages.currentIndex()==4 and w.figure_name=="Counts"
+        assert w.measurement["values"]==values
+        assert w.result.selected==[names[2]] and w.result.ranges==limits
+        assert not w.formats["records"].isChecked()
+        w.formats["records"].setChecked(True)
+        w.steps[2].click()
+        ready(w)
         from FigurePanelBuilder.wizard_export import quantification
         assert len(quantification(w.result))==len(names)
         assert list(w.plot.scores)==["Count"]

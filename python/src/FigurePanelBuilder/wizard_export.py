@@ -119,7 +119,7 @@ def project_images(root, result, options, choices, calibration, checkpoint, adva
     pd.DataFrame(index).to_csv(folder/"images.csv",index=False)
 
 
-def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source):
+def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source, *, project=None):
     path = Path(path)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"Choose a new output directory: {path}")
@@ -202,6 +202,9 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         metadata.to_csv(support/"metadata.csv",index=False)
         if entire:
             project_images(root,result,options,choices,calibration,checkpoint,advance)
+        if project is not None:
+            from .projects import save_project_file
+            save_project_file(root/"figure.fpb.json",project)
         config = {**result.settings,**layout,"selected":result.selected,"export":choices,
                   "oriented_pixel_sizes_um":calibration}
         (root/"settings.json").write_text(json.dumps(config,indent=2,allow_nan=False),encoding="utf8")
