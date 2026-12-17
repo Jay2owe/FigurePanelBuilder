@@ -681,13 +681,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         else:
             self.length.setText("10")
         self.show_bar.setChecked(example or calibrated)
-        self.export_log.clear()
-        self.export_log.hide()
-        self.files.show()
+        self.reset_export_report()
         self.destination.clear()
-        self.open_output.setEnabled(False)
-        self.progress_bar.setValue(0)
-        self.progress_bar.setFormat('Ready')
         if restore:
             return
         previous_state = getattr(self,"reload_state",None)
@@ -824,6 +819,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
 
     def changed(self,*_):
         if not self.updating:
+            if hasattr(self,"export_log") and not self.export_log.isHidden():
+                self.reset_export_report()
             self.export_request = None
             self.result = None
             self.debounce.start(90)
@@ -1170,7 +1167,15 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.open_output.setEnabled(True)
 
     def open_folder_result(self):
-        QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output_path)))
+        if not self.output_path or not self.output_path.is_dir():
+            self.open_output.setEnabled(False)
+            self.error(f"The figure folder was moved or is unavailable. Check {self.output_path}")
+            return
+        if not QDesktopServices.openUrl(QUrl.fromLocalFile(str(self.output_path))):
+            self.error(f"Could not open the folder. The figure is saved in {self.output_path}")
+        else:
+            self.status.setStyleSheet("")
+            self.status.setText(f"Saved in {self.output_path}")
 
     def save_table(self):
         if self.result is None or self.job:

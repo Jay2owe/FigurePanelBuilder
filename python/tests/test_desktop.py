@@ -1245,6 +1245,59 @@ def test_project_names_preserve_fiji_labels_and_protect_collisions():
     assert len({p.casefold() for _, channels in names for p in channels}) == 12
 
 
+def test_export_report_tracks_figure_edits(app,tmp_path,monkeypatch):
+    from FigurePanelBuilder import desktop
+    from PySide6.QtTest import QTest
+    opened=[]
+    class Folder:
+        @staticmethod
+        def openUrl(url):
+            opened.append(Path(url.toLocalFile()))
+            return len(opened)==1
+    monkeypatch.setattr(desktop,"QDesktopServices",Folder)
+    w=fpb.launch()
+    try:
+        def click(button):
+            QTest.mouseClick(button,Qt.LeftButton)
+            ready(w)
+        ready(w)
+        click(w.steps[4])
+        path=tmp_path/"Before edits"
+        w.destination.setText(str(path))
+        click(w.inline_build)
+        assert w.open_output.isEnabled(),w.status.text()
+        original=(path/"figure.png").read_bytes()
+        click(w.open_output)
+        assert opened==[path]
+        click(w.steps[3])
+        click(w.steps[4])
+        assert w.export_log.isVisible() and w.open_output.isEnabled()
+        click(w.steps[3])
+        w.width_px.setValue(w.width_px.value()+40)
+        ready(w)
+        click(w.steps[4])
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"export-edited.png"))
+        assert not w.open_output.isEnabled() and not w.export_log.isVisible()
+        assert w.files.isVisible() and w.progress_bar.value()==0
+        assert "complete" not in w.status.text().lower()
+        assert (path/"figure.png").read_bytes()==original
+        new_path=tmp_path/"After edits"
+        w.destination.setText(str(new_path))
+        click(w.build_button)
+        assert (new_path/"figure.png").read_bytes()!=original
+        click(w.open_output)
+        assert opened==[path,new_path]
+        assert "could not open" in w.status.text().lower()
+        new_path.rename(tmp_path/"Moved")
+        click(w.open_output)
+        assert opened==[path,new_path]
+        assert "moved" in w.status.text().lower()
+        assert not w.open_output.isEnabled()
+    finally:
+        w.close()
+
+
 def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
     from PySide6.QtTest import QTest
     import pandas as pd

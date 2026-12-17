@@ -154,6 +154,18 @@ class ExportPage:
             self.file_summary()
         return super().eventFilter(obj,event)
 
+    def reset_export_report(self):
+        # Keep output_path for safe numbering when rebuilding in the same folder.
+        if self.cancelling:
+            return
+        self.export_log.clear()
+        self.export_log.hide()
+        self.files.show()
+        self.open_output.setEnabled(False)
+        self.progress_bar.setRange(0,1)
+        self.progress_bar.setValue(0)
+        self.progress_bar.setFormat("Ready")
+
     def file_summary(self,*_):
         if self.result is None or self.pages.currentIndex()!=4 or not self.preview.scene().items():
             return
@@ -183,11 +195,8 @@ class ExportPage:
                                         "Quantification, manifest and methods")
         self.files.setText("\n".join(items) if formats else "Choose at least one figure format.")
         if not self.cancelling and self.sender() in (*self.formats.values(),self.scale_box,self.destination,self.dpi):
-            self.export_log.hide()
-            self.files.show()
-            self.open_output.setEnabled(False)
-            self.progress_bar.setValue(0)
-            self.progress_bar.setFormat("Ready")
+            self.reset_export_report()
+            self.status.setStyleSheet("")
             self.status.setText("Check the figure and choose where to save it.")
 
     def stop_export(self):
