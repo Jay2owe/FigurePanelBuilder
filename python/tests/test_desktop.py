@@ -812,6 +812,15 @@ def test_full_range_until_auto_is_chosen(app):
         assert list(w.result.ranges.values())==[(9,9989)]
         original.loc[:,["low","high"]]=[9,9989]
         assert w.result.measurements.equals(original)
+        rail=w.rails[0]
+        for pair,expected in [(("bad","50"),(9,9989)),(("nan","50"),(9,9989)),
+                              (("-10","70000"),(0,65535)),(("65535","65535"),(65534,65535))]:
+            for edit,value in zip(rail.edits,pair):
+                edit.setText(value)
+            rail.edits[1].editingFinished.emit()
+            ready(w)
+            assert list(w.result.ranges.values())==[expected]
+            assert tuple(float(edit.text()) for edit in rail.edits)==expected
     finally:
         w.close()
 

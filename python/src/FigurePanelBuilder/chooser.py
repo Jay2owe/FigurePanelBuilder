@@ -294,6 +294,7 @@ class Rail(W.QFrame):
         box.setSizeConstraint(W.QLayout.SetMinimumSize)
 
     def sync(self, bounds):
+        self.current_bounds = tuple(bounds)
         self.histogram.bounds = tuple(max(0.,min(1.,(v-self.lower)/(self.upper-self.lower))) for v in bounds)
         self.histogram.update()
         for slider, edit, value in zip(self.sliders,self.edits,bounds):
@@ -313,9 +314,24 @@ class Rail(W.QFrame):
 
     def commit(self):
         try:
-            self.set_limits(*(float(e.text()) for e in self.edits))
+            lo,hi = (float(e.text()) for e in self.edits)
+            if not isfinite(lo) or not isfinite(hi):
+                raise ValueError
         except ValueError:
-            self.win.error("Enter numeric limits.")
+            for edit,value in zip(self.edits,self.current_bounds):
+                edit.setText(f"{value:.12g}")
+            self.win.error("Enter numeric limits. Previous limits restored.")
+            return
+        if (lo,hi)==self.current_bounds:
+            return
+        lo,hi = (min(self.upper,max(self.lower,v)) for v in (lo,hi))
+        if lo>=hi:
+            step = (self.upper-self.lower)/self.precision
+            lo = min(lo,self.upper-step)
+            hi = min(self.upper,lo+step)
+        self.set_limits(lo,hi)
+        for edit,value in zip(self.edits,(lo,hi)):
+            edit.setText(f"{value:.12g}")
 
     def set_limits(self, lo, hi):
         if not isfinite(lo) or not isfinite(hi) or lo>=hi:
