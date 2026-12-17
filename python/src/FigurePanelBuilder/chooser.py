@@ -474,7 +474,11 @@ class ChoicePage:
         self.mode = combo(["All images","One per group","Manual"])
         self.mode.currentIndexChanged.connect(self.choice_mode_changed)
         self.suggestions = label("")
-        actions = row(self.suggestions, self.mode, button("Use suggestions",self.reset_choices))
+        self.ranking = combo(["Rank subjects","Rank fields"])
+        self.ranking.setToolTip("Rank fields like FLASH, or average each subject’s fields before ranking.")
+        self.ranking.currentIndexChanged.connect(self.choice_mode_changed)
+        self.ranking.hide()
+        actions = row(self.suggestions, self.ranking, self.mode, button("Use suggestions",self.reset_choices))
         actions.setStretch(0,1)
         box.addLayout(actions)
         self.cards = None
@@ -688,7 +692,9 @@ class ChoicePage:
         for group,subjects in self.shortlists.items():
             others = " (next: " + ", ".join(subjects[1:]) + ")" if len(subjects)>1 else ""
             suggestions.append(f"{group} — {subjects[0]}{others}")
-        self.suggestions.setText("Suggested subjects   " + "  ·  ".join(suggestions))
+        self.ranking.setVisible(self.flash_export and not result.settings.get("unguided"))
+        prefix = "Suggested fields   " if result.settings.get("rank_fields") else "Suggested subjects   "
+        self.suggestions.setText(prefix + "  ·  ".join(suggestions))
         signature = (tuple(result.images), tuple(result.ranges), tuple(self.channel_indexes),tuple(options['colors']))
         if signature != self.rail_signature:
             self.rail_signature = signature
@@ -753,8 +759,10 @@ class ChoicePage:
                 item.setToolTip(name+"\n"+"\n".join(f"{key}: {values[name]:.3f} SD" for key,values in self.cards.scores.items()))
                 item.setBackground(QColor("#cae8e7" if selected else "#f5f7fa"))
                 grid.setItem(row,0,item)
-                suggested = any(records.loc[n].group==rec.group and records.loc[n].subject==rec.subject
-                                for n in self.proposals)
+                suggested = name in self.proposals
+                if not self.result.settings.get("rank_fields"):
+                    suggested = any(records.loc[n].group==rec.group and records.loc[n].subject==rec.subject
+                                    for n in self.proposals)
                 grid.setCellWidget(row,0,SectionCell(title,name,self.cards,selected,suggested))
                 for col,image in enumerate(self.cards.panels[name],1):
                     panel = Tile(pixmap(image),selected)

@@ -146,6 +146,16 @@ def _rank_subjects(rows):
     return distance.sort_values(kind="stable").index.tolist(), means, span
 
 
+def _rank_fields(rows):
+    """FLASH averages normalised channel distances, breaking ties in field order."""
+    values = rows.pivot(index="image",columns="channel",values="brightest_mean")
+    values = values.loc[rows.image.unique(),rows.channel.unique()]
+    span = (values.max()-values.min()).replace(0,1)
+    center = values.apply(lambda column: sum(column)/len(column))
+    distance = ((values-center).abs()/span).mean(axis=1)
+    return distance.sort_values(kind="stable").index.tolist(), values, span
+
+
 def _select(data, selection):
     if selection == "all":
         return list(data.image.unique())

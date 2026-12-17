@@ -5,7 +5,7 @@ import re
 import numpy as np
 import pandas as pd
 
-from . import _rank_subjects
+from . import _rank_subjects, _rank_fields
 
 
 PANEL_COLUMNS = (
@@ -51,7 +51,7 @@ def methods_header(result, layout, calibration, choices):
 
 
 def subject_records(result):
-    """Average sections within each subject before computing group means or ranks."""
+    """Report suggestions at the same unit as the chooser."""
     settings = result.settings
     rows, ranks = [], {}
     if not settings.get("quick_grid") and not settings.get("unguided"):
@@ -61,6 +61,17 @@ def subject_records(result):
             data = data.drop_duplicates("image")
             data = data.assign(channel=metric, brightest_mean=data.guiding_value)
         for group, subset in data.groupby("group", sort=False):
+            if settings.get("rank_fields"):
+                order,values,span = _rank_fields(subset)
+                center = values.apply(lambda column: sum(column)/len(column))
+                labels = subset.drop_duplicates("image").set_index("image").subject
+                for index,image in enumerate(order,1):
+                    ranks[group,image] = (index,labels[order[0]])
+                    for channel,value in values.loc[image].items():
+                        rows.append((group,labels[image],1,channel,metric,value,center[channel],
+                                     (value-center[channel])/span[channel],"field",
+                                     "yes" if index==1 else "no","yes" if image in result.selected else "no",image))
+                continue
             order, means, span = _rank_subjects(subset)
             center = means.mean()
             deviation = (means-center)/span
@@ -72,7 +83,8 @@ def subject_records(result):
                     rows.append((group,subject,counts[subject,channel],channel,metric,
                                  means.loc[subject,channel],center[channel],deviation.loc[subject,channel],
                                  "subject","yes" if index==1 else "no","yes" if subject in selected else "no"))
-    return pd.DataFrame(rows,columns=SUBJECT_COLUMNS),ranks
+    columns = SUBJECT_COLUMNS+(["SourceImage"] if settings.get("rank_fields") else [])
+    return pd.DataFrame(rows,columns=columns),ranks
 
 
 def source_path(source, name):
@@ -89,7 +101,7 @@ def write_records(support, destination, result, panels, calibration, sources, so
     data = result.measurements
     subjects,ranks = subject_records(result)
     subjects.to_csv(support/"selection.csv",index=False)
-    by_subject = {(r.Group,r.Subject,r.ChannelName):r for r in subjects.itertuples()}
+    by_subject = {(r.Group,getattr(r,"SourceImage",r.Subject),r.ChannelName):r for r in subjects.itertuples()}
     images = data.drop_duplicates("image").set_index("image")
     metric = settings["guiding_statistic"] if not quick and not manual else "none"
     method = "none" if quick else "manual" if manual else settings["selection"]
@@ -98,7 +110,8 @@ def write_records(support, destination, result, panels, calibration, sources, so
         key = panel["image"]
         meta = images.loc[key]
         group,subject = meta.group,meta.subject
-        rank,suggested = ranks.get((group,subject),(NA,"none" if quick else NA))
+        unit = key if settings.get("rank_fields") else subject
+        rank,suggested = ranks.get((group,unit),(NA,"none" if quick else NA))
         channel = panel["channel"]
         slot = panel["column"]-1
         planes = result.images[key]
@@ -116,7 +129,7 @@ def write_records(support, destination, result, panels, calibration, sources, so
             index,colour = -1,"merge"
             low = high = below = above = NA
             origin = "component channel ranges"
-        value = by_subject.get((group,subject,metric if "guiding_value" in data else channel))
+        value = by_subject.get((group,unit,metric if "guiding_value" in data else channel))
         output = str((destination/panel["file"]).absolute()) if panel["file"] else NA
         rows.append((group,subject,meta.section,source_path(source,key),key,settings["projection"],
                      index,channel,colour,output,width,height,sx,sy,sources["calibration"].get(key,NA),

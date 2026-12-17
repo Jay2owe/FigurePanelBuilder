@@ -71,6 +71,9 @@ def save_records(root, result, records, chart, layout, destination, calibration,
     metric = settings["guiding_statistic"]
     metric = (f"mean of the brightest {settings['brightest_percent']:g}% of pixels"
               if "guiding_value" not in result.measurements else f"imported column {metric}")
+    source_note += ("Suggestions ranked individual fields by distance from the group mean, "
+                    "with equal weight for each field. " if settings.get("rank_fields") else
+                    "Suggestions ranked subjects by distance from the group mean after averaging each subject’s sections. ")
     (support/"methods.txt").write_text(
         source_note + f"FigurePanelBuilder {settings['version']} used {settings['projection']} projection for depth stacks. "
         f"Selection mode was {settings['selection']}. The guiding statistic was the {metric}. "

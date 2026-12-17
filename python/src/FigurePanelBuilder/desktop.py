@@ -13,7 +13,7 @@ from PySide6.QtWidgets import (
     QTableWidget, QTableWidgetItem, QCheckBox, QFileDialog, QColorDialog,
     QGraphicsView, QGraphicsScene, QSplitter, QAbstractItemView, QScrollArea, QMessageBox,
 )
-from . import _analyze, demo, _rank_subjects
+from . import _analyze, demo, _rank_subjects, _rank_fields
 from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
 from .export_page import ExportPage
@@ -658,6 +658,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         measurement = self.measurement if reload and self.stat_source.currentIndex()==2 else None
         if not reload:
             self.flash_export = False
+            self.ranking.setCurrentIndex(0)
         figure_name = self.figure_name if reload else ""
         self.init_channels()
         if measurement and set(measurement["values"])==set(self.base.images):
@@ -898,10 +899,16 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.proposals = []
         unguided = self.unguided and mode=="manual" and not self.stat_source.currentIndex()
         self.shortlists = {}
+        rank_fields = self.flash_export and self.ranking.currentIndex()==1
         if not self.grid_groups and not unguided:
-            # Fiji ranks subjects, then highlights the first displayed section of each winner.
             self.shortlists = {}
             for group, rows in guidance.groupby("group",sort=False):
+                if rank_fields:
+                    ranked, _, _ = _rank_fields(rows)
+                    self.proposals.append(ranked[0])
+                    field = rows.drop_duplicates("image").set_index("image").loc[ranked[0]]
+                    self.shortlists[group] = [f"{field.subject} {field.section}"]
+                    continue
                 ranked, _, _ = _rank_subjects(rows)
                 self.shortlists[group] = ranked[:3]
                 self.proposals.append(rows.loc[rows.subject==ranked[0],"image"].iloc[0])
@@ -962,6 +969,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         settings = dict(self.base.settings,channels=list(limits),ranges=limits,selection=mode)
         settings["quick_grid"] = bool(self.grid_groups)
         settings["unguided"] = unguided
+        settings["rank_fields"] = rank_fields and not unguided and not self.grid_groups
         settings["embedded_measurement"] = self.stat_source.currentIndex()==2 and not self.grid_groups
         settings["orientations"] = {name:action for name,action in self.orientations.items() if name in included}
         settings["source_channels"] = [j+1 for j in active]
