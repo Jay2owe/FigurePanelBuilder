@@ -145,10 +145,13 @@ def exercise():
         click(original.steps[index])
         ready(original)
         assert original.pages.currentIndex()==index,original.status.text()
-        page=original.pages.currentWidget()
-        shot=page.grab()
+        # Layout puts the preview beside the stacked pages. Capture the
+        # entire splitter so the same area is compared on all five steps.
+        assert original.preview.isVisible()==(index==3)
+        shot=original.pages.parentWidget().grab()
         assert shot.save(str(out/f"native-step-{index+1}.png"))
         left.append(shot.copy(0,0,shot.width()//2,shot.height()).toImage())
+    assert len({(image.width(),image.height()) for image in left})==1
     assert all(a!=b for i,a in enumerate(left[:5]) for b in left[:i])
     assert original.result is not None and original.layout_image is not None
     click(original.save_project_button)
