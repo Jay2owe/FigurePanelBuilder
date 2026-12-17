@@ -167,12 +167,13 @@ class ExportPage:
                 items.append("Full-resolution PNG panels")
             if "TIFF" in formats:
                 items.append("One channel TIFF stack per selected image")
+        no_scores = self.grid_groups or self.result.settings.get("unguided")
         if self.formats["records"].isChecked():
-            items.append("Measurements, selection and methods" if self.grid_groups else
+            items.append("Measurements, selection and methods" if no_scores else
                          "Measurements, selection, group scores and methods")
         if any(self.formats[key].isChecked() for key in ("all_png","all_tiff")):
             items.append(f"All {len(self.result.images)} images, including unselected sections")
-        self.formats["records"].setText("Manifest, selection and methods" if self.grid_groups else
+        self.formats["records"].setText("Manifest, selection and methods" if no_scores else
                                         "Quantification, manifest and methods")
         self.files.setText("\n".join(items) if formats else "Choose at least one figure format.")
         if not self.cancelling and self.sender() in (*self.formats.values(),self.scale_box,self.destination,self.dpi):
@@ -294,7 +295,14 @@ class ExportPage:
         self.export_log.setMaximumBlockCount(2000)
         self.export_log.show()
         self.report_progress("Preparing figure",0,1)
+        colours = []
+        for index in self.channel_indexes:
+            palette = self.channels.cellWidget(index,5).currentText()
+            colours.append(self.channels.cellWidget(index,3).property("rgb") if palette=="Custom" else palette.upper())
+        origins = {name:"user-entered" if self.calibration.get(name) or self.pixel.text().strip()
+                   else "image-metadata" for name in calibration}
+        sources = dict(colours=colours,calibration=origins)
         work = partial(export_bundle,path,self.result,self.options,choices,calibration,
-                       chart,self.cancelling,self.export_progress.emit)
+                       chart,self.cancelling,self.export_progress.emit,sources,self.source)
         self.start(work,self.saved,"Writing figure…")
         self.pages.setEnabled(True)

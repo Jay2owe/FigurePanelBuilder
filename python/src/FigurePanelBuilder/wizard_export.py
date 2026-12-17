@@ -37,22 +37,25 @@ def quantification(result):
     return table
 
 
-def save_records(root, result, records, chart, dpi):
+def save_records(root, result, records, chart, layout, destination, calibration, sources, source, choices):
+    from .export_records import write_records, methods_header
+    dpi = layout["dpi"]
     support = root/"Supporting files"
     result.to_csv(root/"measurements.csv")
     manifest = pd.DataFrame(records)
     manifest.to_csv(root/"manifest.csv",index=False)
-    manifest.to_csv(support/"manifest.csv",index=False)
+    write_records(support,destination,result,records,calibration,sources,source)
     source_note = ("Source values are flattened RGB display intensities. Original fluorescence channels cannot be recovered. "
                    if result.settings.get("colour_copies") else "")
+    source_note = methods_header(result,layout,calibration,choices)+source_note
     if result.settings.get("unguided"):
         data = result.measurements.drop_duplicates("image")
-        data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)
+        data[["image","group","subject","section","selected"]].to_csv(support/"section_selection.csv",index=False)
         (support/"methods.txt").write_text(source_note+"Manual selection without a guiding statistic.\n",encoding="utf8")
         return
     if result.settings.get("quick_grid"):
         data = result.measurements.drop_duplicates("image")
-        data[["image","group","subject","section","selected"]].to_csv(support/"selection.csv",index=False)
+        data[["image","group","subject","section","selected"]].to_csv(support/"section_selection.csv",index=False)
         (support/"methods.txt").write_text(
             source_note + f"FigurePanelBuilder {result.settings['version']} Quick grid included every enabled image. "
             "Numbers identify images in source order. No group comparison or representative "
@@ -63,7 +66,7 @@ def save_records(root, result, records, chart, dpi):
     table.to_csv(support/"group_quantification.csv",index=False)
     chart.save(support/"group_quantification.png",dpi=(dpi,dpi))
     metadata = table.drop_duplicates("SourceImage")[["SourceImage","Group","Subject","Section","Chosen"]]
-    metadata.to_csv(support/"selection.csv",index=False)
+    metadata.to_csv(support/"section_selection.csv",index=False)
     settings = result.settings
     metric = settings["guiding_statistic"]
     metric = (f"mean of the brightest {settings['brightest_percent']:g}% of pixels"
@@ -116,7 +119,7 @@ def project_images(root, result, options, choices, calibration, checkpoint, adva
     pd.DataFrame(index).to_csv(folder/"images.csv",index=False)
 
 
-def export_bundle(path, result, options, choices, calibration, chart, cancel, progress):
+def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source):
     path = Path(path)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"Choose a new output directory: {path}")
@@ -193,7 +196,7 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
             advance("Saved "+fmt.upper())
         del canvas,svg
         if choices["records"]:
-            save_records(root,result,records,chart,layout["dpi"])
+            save_records(root,result,records,chart,layout,path,calibration,sources,source,choices)
             advance("Saved measurements and methods")
         metadata = result.measurements.drop_duplicates("image")[["image","group","subject","section"]]
         metadata.to_csv(support/"metadata.csv",index=False)

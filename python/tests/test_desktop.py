@@ -782,6 +782,59 @@ def test_individual_panel_formats(app,tmp_path):
         w.close()
 
 
+
+def test_subject_export_with_repeated_sections(app,tmp_path):
+    import pandas as pd
+    import re
+    source=tmp_path/"sections"
+    source.mkdir()
+    for subject,section,value in [("One",1,10),("One",2,30),("Two",1,80),("Three",1,50)]:
+        plane=np.full((100,160),value,dtype=np.uint8)
+        plane[0,:]=0
+        tifffile.imwrite(source/f"Test_{subject}_{section}.tif",plane)
+    w=fpb.launch(source)
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        w.pixel.setText("0.5")
+        w.orient("Test_Three_1.tif","rotate-right")
+        ready(w)
+        w.steps[4].click()
+        ready(w)
+        output=tmp_path/"results"
+        w.destination.setText(str(output))
+        w.next.click()
+        ready(w)
+        support=output/"Supporting files"
+        assert (support/"manifest.csv").exists(),w.status.text()
+        manifest=pd.read_csv(support/"manifest.csv")
+        selection=pd.read_csv(support/"selection.csv").set_index("Subject",drop=False)
+        java=Path(__file__).resolve().parents[2]/"src/main/java/fpb/record"
+        for table,writer in ((manifest,"ManifestWriter"),(selection,"SelectionWriter")):
+            text=(java/(writer+".java")).read_text("utf8").split("COLUMNS =",1)[1].split(";",1)[0]
+            assert list(table.columns)==re.findall(r'"(\w+)"',text)
+        assert len(selection)==3 and selection.loc["One","SectionCount"]==2
+        assert selection.loc["One","Value"]==20
+        assert selection.loc["One","Deviation"]==pytest.approx(-.5)
+        assert set(selection.GroupMean)=={50}
+        assert selection.loc["Three","Chosen"]==selection.loc["Three","Suggested"]=="yes"
+        assert len(pd.read_csv(support/"section_selection.csv"))==4
+        panel=manifest.iloc[0]
+        assert panel.ChannelIndex==0 and panel.Subject=="Three"
+        assert panel.WidthPx==100 and panel.HeightPx==160
+        assert panel.PixelWidthUm==panel.PixelHeightUm==.5
+        assert panel.CalibrationSource=="user-entered"
+        methods=(support/"methods.txt").read_text("utf8")
+        assert "Test_Three_1.tif" in methods and "0.5 x 0.5 micrometres per pixel" in methods
+        assert "SHARED DISPLAY RANGES" in methods and "SUGGESTED METHODS TEXT" in methods
+        assert panel.GroupRank==1 and panel.StatisticValue==panel.GroupMean==50
+        assert Path(panel.SourceFile)==source/"Test_Three_1.tif"
+        assert Path(panel.PanelFile).is_file() and output in Path(panel.PanelFile).parents
+    finally:
+        w.close()
+
+
 def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
     from PySide6.QtTest import QTest
     import pandas as pd
@@ -850,6 +903,13 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         if os.environ.get("FPB_CAPTURE"):
             from shutil import copyfile
             copyfile(chart,Path(os.environ["FPB_CAPTURE"])/chart.name)
+        panels = pd.read_csv(support/"manifest.csv")
+        assert len(panels)==6 and panels.ChannelIndex.tolist()==[0,1,-1]*2
+        assert set(panels[panels.ChannelIndex==-1].DisplayMin)=={"not available"}
+        for panel in panels[panels.ChannelIndex!=-1].itertuples():
+            values=w.result.images[panel.SourceImageId][panel.ChannelIndex]
+            assert float(panel.ClippedLowPct)==pytest.approx(100*np.mean(values<float(panel.DisplayMin)))
+            assert float(panel.ClippedHighPct)==pytest.approx(100*np.mean(values>float(panel.DisplayMax)))
         table = pd.read_csv(support/"group_quantification.csv")
         assert len(table)==12 and table.Chosen.sum()==4
         assert np.allclose(table.groupby("ChannelIndex").ZScore.std(),1)
@@ -1154,6 +1214,10 @@ def test_quick_grid_balances_rows_and_restores_labels(app,tmp_path):
         ready(w)
         support = tmp_path/"quick"/"Supporting files"
         assert (support/"selection.csv").exists(),w.status.text()
+        import pandas as pd
+        assert pd.read_csv(support/"selection.csv").empty
+        assert len(pd.read_csv(support/"section_selection.csv"))==6
+        assert set(pd.read_csv(support/"manifest.csv").Grouping)=={"none"}
         assert not (support/"group_quantification.csv").exists()
         w.back.click()
         ready(w)
@@ -1845,11 +1909,28 @@ def test_pyflash_measurement(app,tmp_path,monkeypatch):
         from FigurePanelBuilder.wizard_export import quantification
         assert len(quantification(w.result))==len(names)
         assert list(w.plot.scores)==["Count"]
+        from FigurePanelBuilder.export_records import subject_records
+        table,ranks=subject_records(w.result)
+        assert len(table)==len(names) and set(table.ChannelName)=={"Count"}
+        assert ranks["All","S2"]==(1,"S2")
         w.stat_source.setCurrentIndex(0)
         w.unguided=True
         w.mode.setCurrentIndex(2)
         ready(w)
         assert w.result.settings["unguided"] and not w.plot.isVisible()
         assert not w.proposals and not w.shortlists
+        w.picks.item(0,0).setCheckState(Qt.Checked)
+        ready(w)
+        w.steps[4].click()
+        ready(w)
+        assert "group scores" not in w.files.text()
+        if os.getenv("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"manual-export.png"))
+        w.destination.setText(str(tmp_path/"manual"))
+        w.next.click()
+        ready(w)
+        support=tmp_path/"manual"/"Supporting files"
+        assert (support/"section_selection.csv").exists(),w.status.text()
+        assert not (support/"group_quantification.csv").exists()
     finally:
         w.close()
