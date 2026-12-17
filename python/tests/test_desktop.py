@@ -1419,6 +1419,7 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
         assert len(list((support/"panels").glob("*.png")))==6
         assert len(list((folder/"Supporting files"/"panels").glob("*.tif")))==len(w.result.selected)
         assert not (folder/"panels").exists()
+        stacks=[]
         for _, row in panels[panels.ChannelIndex==0].iterrows():
             stem = "_".join(str(v) for v in (row.Group,row.Subject,row.Section) if pd.notna(v))
             stack_path = support/"panels"/(stem+"_channels.tif")
@@ -1431,20 +1432,36 @@ def test_export_formats_scaling_stacks_and_cancel(app,tmp_path):
                 for label, plane in zip(("Nuclei","Signal"), stack.asarray(), strict=True):
                     with Image.open(support/"panels"/(stem+"_"+label+".png")) as rendered:
                         assert np.array_equal(plane,np.asarray(rendered))
-            if os.environ.get("FPB_IMAGEJ_JAR"):
-                import jpype
-                if not jpype.isJVMStarted():
-                    jpype.startJVM("-Djava.awt.headless=true",classpath=[os.environ["FPB_IMAGEJ_JAR"]])
-                opened = jpype.JClass("ij.IJ").openImage(str(stack_path))
-                assert opened is not None
-                try:
-                    assert list(opened.getDimensions())[2:]==[2,1,1]
-                    assert [str(opened.getStack().getSliceLabel(i)) for i in (1,2)]==["Nuclei","Signal"]
-                    cal = opened.getCalibration()
-                    assert str(cal.getUnit()) in ("um","µm")
-                    assert (cal.pixelWidth,cal.pixelHeight)==pytest.approx((.5,.5))
-                finally:
-                    opened.close()
+            stacks.append(str(stack_path))
+        if os.environ.get("FPB_IMAGEJ_JAR"):
+            # Keep JVM startup and its Windows exception handlers outside the Qt process.
+            import subprocess
+            source=tmp_path/"CheckStacks.java"
+            source.write_text("""
+class CheckStacks {
+    public static void main(String[] paths) {
+        if (paths.length==0) throw new AssertionError("No stacks supplied");
+        for (String path : paths) {
+            ij.ImagePlus image=ij.IJ.openImage(path);
+            if (image==null) throw new AssertionError(path);
+            try {
+                ij.measure.Calibration cal=image.getCalibration();
+                if (image.getNChannels()!=2 || image.getNSlices()!=1 || image.getNFrames()!=1 ||
+                    !"Nuclei".equals(image.getStack().getSliceLabel(1)) ||
+                    !"Signal".equals(image.getStack().getSliceLabel(2)) ||
+                    !("um".equals(cal.getUnit()) || "µm".equals(cal.getUnit())) ||
+                    !(Math.abs(cal.pixelWidth-.5)<5e-7 && Math.abs(cal.pixelHeight-.5)<5e-7))
+                    throw new AssertionError("Incorrect stack dimensions, labels or calibration for "+path);
+            } finally {
+                image.close();
+            }
+        }
+    }
+}
+""","utf8")
+            subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+                "-Xmx256m","-Dfile.encoding=UTF-8","-cp",os.environ["FPB_IMAGEJ_JAR"],str(source),*stacks],
+                cwd=tmp_path,timeout=30,check=True,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
         assert (support/"methods.txt").is_file()
         for box in w.formats.values():
             if box.isChecked():
