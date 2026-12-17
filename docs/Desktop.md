@@ -89,7 +89,11 @@ The suggestion averages each subject's sections first. It ranks subjects by dist
 
 ![The complete figure changes as you adjust group rows and labels](desktop-layout.png)
 
-Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Long horizontal labels wrap at word boundaries when there is space beside the panel. Edit the whole label in one go. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
+In **Group rows**, choose **All in one row**. Select **Treated** and click **Move up**. All Treated images now appear to the left of Control. Choose **One group per row** to stack them in that order.
+
+**Move up** and **Move down** change the list order. Groups on different rows keep their row numbers. Use **Row +** or **Row −** to change a row number. Hold **Ctrl** while clicking to select several groups and change their row numbers together.
+
+In **Images and labels**, select a section and use **Move up** or **Move down** to reorder it within its group. Double-click its **Row label** to replace it. Long horizontal labels wrap at word boundaries when there is space beside the panel. Edit the whole label in one go. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
 
 **Cell size (px)** sets the width and height of each square in the figure. Rectangular images keep their proportions. Black space fills the unused part of each square. Scale bars use the width of the image itself. Rotating a panel keeps the surrounding rows in place.
 
