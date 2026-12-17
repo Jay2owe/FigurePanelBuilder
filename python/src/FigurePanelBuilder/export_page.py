@@ -167,7 +167,7 @@ class ExportPage:
         self.formats["panels"].setEnabled("PNG" in formats or "TIFF" in formats)
         if self.formats["panels"].isChecked():
             if "PNG" in formats:
-                items.append("Full-resolution PNG panels")
+                items.append("Individual images by condition" if self.flash_export else "Full-resolution PNG panels")
             if "TIFF" in formats:
                 items.append("One channel TIFF stack per selected image")
         no_scores = self.grid_groups or self.result.settings.get("unguided")

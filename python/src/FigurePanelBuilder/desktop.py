@@ -656,6 +656,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.picks.setItem(i,2,cell(" / ".join(f"{v:.2f}" for v in values),False))
         self.init_metadata(previous, reload)
         measurement = self.measurement if reload and self.stat_source.currentIndex()==2 else None
+        if not reload:
+            self.flash_export = False
         figure_name = self.figure_name if reload else ""
         self.init_channels()
         if measurement and set(measurement["values"])==set(self.base.images):

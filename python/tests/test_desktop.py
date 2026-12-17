@@ -2046,6 +2046,19 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
         w.close()
 
 
+def test_flash_folder_names(tmp_path):
+    from types import SimpleNamespace
+    import pandas as pd
+    from FigurePanelBuilder.wizard_export import flash_folders,flash_segment
+    groups=["A","a","A_2","../x","CON","..","x/y"]
+    fields=list(range(len(groups)))
+    result=SimpleNamespace(selected=fields,measurements=pd.DataFrame(dict(image=fields,group=groups)))
+    paths=flash_folders(tmp_path,result)
+    assert [p.name for p in paths.values()]==["A","a_2","A_2_2","..%2Fx","_CON",".%2E","x%2Fy"]
+    assert all(p.resolve().parent==tmp_path.resolve()/"Individual Images" for p in paths.values())
+    assert flash_segment("GFP/YFP 50%","Channel")=="GFP%2FYFP 50%25"
+
+
 def test_pyflash_measurement(app,tmp_path,monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     project=tmp_path/"Counts.fpb.json"

@@ -119,6 +119,38 @@ def project_images(root, result, options, choices, calibration, checkpoint, adva
     pd.DataFrame(index).to_csv(folder/"images.csv",index=False)
 
 
+def flash_segment(value,fallback):
+    """Keep readable labels while escaping unsafe filename characters as FLASH does."""
+    from pathlib import PureWindowsPath
+    def encode(c):
+        if c in '\\/:*?"<>|%' or ord(c)<32 or 127<=ord(c)<=159:
+            return "".join(f"%{b:02X}" for b in c.encode("utf8"))
+        return c
+    name="".join(map(encode,value.strip() or fallback))[:140]
+    name=name.encode("utf8")[:210].decode("utf8","ignore")
+    if name.endswith(("."," ")):
+        name=name[:-1]+f"%{ord(name[-1]):02X}"
+    return "_"+name if PureWindowsPath(name).is_reserved() else name
+
+
+def flash_folders(root,result):
+    groups=result.measurements.drop_duplicates("image").set_index("image").group
+    folders={}
+    used=set()
+    for image in result.selected:
+        base=flash_segment(str(groups[image]),"Condition")
+        name=base
+        index=1
+        while name.casefold() in used:
+            index+=1
+            name=f"{base}_{index}"
+        used.add(name.casefold())
+        folder=root/"Individual Images"/name
+        folder.mkdir(parents=True)
+        folders[image]=folder
+    return folders
+
+
 def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source, *, project=None):
     path = Path(path)
     if path.exists() or path.is_symlink():
@@ -150,7 +182,9 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
         support.mkdir(parents=True)
         panel_png = choices["panels"] and choices["png"]
         panel_tiff = choices["panels"] and choices["tiff"]
-        if panel_png:
+        grouped=panel_png and project and project.get("flash_export")
+        folders=flash_folders(root,result) if grouped else {}
+        if panel_png and not grouped:
             (support/"panels").mkdir()
         if panel_tiff:
             (root/"panels").mkdir()
@@ -162,6 +196,13 @@ def export_bundle(path, result, options, choices, calibration, chart, cancel, pr
             png = (support/record["file"]).with_suffix(".png")
             record["file"] = ""
             if panel_png:
+                if grouped:
+                    slot=record["column"]-1
+                    filename="Merge.png"
+                    if slot<len(result.ranges):
+                        number=result.settings["source_channels"][slot]
+                        filename=f"C{number}_"+flash_segment(record["channel"],"Channel")+".png"
+                    png=folders[record["image"]]/filename
                 image.save(png)
                 record["png"] = record["file"] = png.relative_to(root).as_posix()
             # compose emits the enabled channels in order, followed by the optional merge.

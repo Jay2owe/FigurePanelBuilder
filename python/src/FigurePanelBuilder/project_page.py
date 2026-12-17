@@ -29,7 +29,7 @@ class Projects:
         elif self.stat_source.currentIndex():
             stat = dict(file=str(Path(self.stat_file.text().strip()).resolve()),column=self.stat_column.currentText())
         kind = "demo" if self.source is None else "arrays" if isinstance(self.source,Mapping) else "files"
-        return dict(schema="FigurePanelBuilder/1", source_type=kind,
+        return dict(schema="FigurePanelBuilder/1", source_type=kind,flash_export=self.flash_export,
                     source=str(Path(self.source).resolve()) if kind=="files" else "",
                     axes=self.active_input[0],projection=PROJECTIONS[self.active_input[1]],
                     recursive=self.recursive.isChecked(),fingerprints=fingerprints(self.base),
@@ -208,6 +208,7 @@ class Projects:
         for key in ("order","overrides","orientations","captions","assignments","headings","calibration"):
             setattr(self,key,state[key])
         stat = state["statistic"]
+        self.flash_export = bool(state.get("flash_export",False))
         self.figure_name = Path(state.get("figure_name","")).name
         self.unguided = bool(state.get("unguided",False))
         if stat and "values" in stat:
