@@ -589,6 +589,38 @@ def test_failed_open_disables_export(app,tmp_path):
     w.close()
 
 
+def test_wrapped_labels_keep_single_edit_target(app,tmp_path):
+    from xml.etree import ElementTree
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        label="Sample one upper section left hemisphere"
+        w.rows.item(0,1).setText(label)
+        ready(w)
+        name=w.result.selected[0]
+        controls=w.layout_image.info["controls"]["labels"]
+        targets=[area for key,area in controls if key==("subject",name)]
+        assert len(targets)==1
+        assert targets[0][3]>w.fields["subject"].value()
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"java-wrap.png"))
+        folder=w.result.export(tmp_path/"wrapped",**w.options)
+        svg=ElementTree.parse(folder/"figure.svg")
+        lines=[node.text for node in svg.iter() if node.tag.endswith("}text") and
+               node.text and node.text.split()[0] in label.split()]
+        assert len(lines)>1 and " ".join(lines)==label
+        assert Image.open(folder/"figure.png").size==w.layout_image.size
+        w.fields["subject_rotation"].setCurrentText("Rotate left")
+        w.rows.item(0,1).setText("Sample one")
+        ready(w)
+        targets=[area for key,area in w.layout_image.info["controls"]["labels"] if key==("subject",name)]
+        assert len(targets)==1 and targets[0][2]==w.fields["subject"].value()
+    finally:
+        w.close()
+
+
 def test_layout_controls_change_figure(app, tmp_path):
     from PySide6.QtWidgets import QPushButton
     from PySide6.QtTest import QTest
@@ -1043,6 +1075,61 @@ def test_quick_grid_balances_rows_and_restores_labels(app,tmp_path):
         assert w.pages.currentIndex()==1
         assert w.result.measurements.group.nunique()==2
         assert w.result.selected==original and w.result.ranges["Nuclei"][0]==7
+    finally:
+        w.close()
+
+
+@pytest.mark.skipif(not os.getenv("FPB_IMAGEJ_JAR"),reason="Needs ImageJ for the Java screenshot dataset")
+def test_java_wizard_example(app,tmp_path):
+    """Exercise the same folder, channel names and groups as FpbShots.java."""
+    import subprocess
+    from PySide6.QtTest import QTest
+    source=Path(__file__).resolve().parents[2]/"docs/gui-screenshots/regenerate/DemoData.java"
+    folder=tmp_path/"Demo_Experiment"
+    subprocess.run(["java","-Djava.awt.headless=true","-XX:ActiveProcessorCount=2",
+                    "-Xmx512m","-cp",os.environ["FPB_IMAGEJ_JAR"],str(source),str(folder)],
+                   cwd=tmp_path,check=True,timeout=50,creationflags=getattr(subprocess,"CREATE_NO_WINDOW",0))
+    w=fpb.launch(folder)
+    try:
+        def shot(key):
+            ready(w)
+            if os.environ.get("FPB_CAPTURE"):
+                assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/("java-"+key+".png")))
+        w.resize(1857,968)
+        shot("images")
+        assert w.meta.rowCount()==12,w.status.text()
+        assert w.channels.rowCount()==3
+        QTest.mouseClick(w.steps[1],Qt.LeftButton)
+        ready(w)
+        for i,title in enumerate(("DAPI","Iba1","GFAP")):
+            edit=w.channels.cellWidget(i,0)
+            edit.selectAll()
+            QTest.keyClicks(edit,title)
+        shot("channels")
+        QTest.mouseClick(w.steps[2],Qt.LeftButton)
+        shot("choose")
+        assert w.tabs.count()==2
+        # Nearby points can be closer than the hit radius. Pick the nearest.
+        from PySide6.QtCore import QPointF
+        from types import SimpleNamespace
+        for x,y,name,channel,z in w.plot.points:
+            hit = w.plot.near(SimpleNamespace(position=lambda:QPointF(x,y)))
+            assert hit==(name,channel,z)
+        first=list(w.cards.names)
+        QTest.mouseClick(w.tabs,Qt.LeftButton,pos=w.tabs.tabRect(1).center())
+        shot("second")
+        assert len(first)==len(w.cards.names)==6
+        assert set(first).isdisjoint(w.cards.names)
+        QTest.mouseClick(w.steps[3],Qt.LeftButton)
+        shot("layout")
+        assert w.proposals==w.result.selected==["KO_M04_S1.tif","WT_M02_S1.tif"]
+        assert list(w.result.ranges.values())==[(84,22074),(52,65535),(85,65535)]
+        assert w.plot.span==pytest.approx(1.88,abs=.005)
+        assert w.rails[0].histogram.bounds==pytest.approx((84/65535,22074/65535))
+        assert sum(w.rails[0].histogram.bins)==12*640*640
+        assert w.pages.currentIndex()==3
+        assert w.show_bar.isChecked() and w.length.text()=="50"
+        assert list(w.result.ranges)==["DAPI","Iba1","GFAP"]
     finally:
         w.close()
 
@@ -1580,7 +1667,8 @@ def test_invalid_edit_blocks_jump_then_recovers(app):
         rail.sliders[1].setValue(rail.precision//2)
         ready(w)
         assert rail.histogram.bounds!=initial
-        assert abs(rail.histogram.bounds[1]-.5)<.01
+        assert rail.sliders[1].value()==rail.precision//2
+        assert rail.histogram.bounds[1]==pytest.approx(rail.current_bounds[1]/65535)
     finally:
         w.close()
 

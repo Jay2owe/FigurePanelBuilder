@@ -50,6 +50,14 @@ def z_scores(data):
     return result
 
 
+@dataclass(frozen=True)
+class Distribution:
+    bins: np.ndarray
+    observed: tuple
+    automatic: tuple
+    domain: tuple
+
+
 def pooled(images, j):
     planes = [a[j] for a in images.values()]
     if all(p.dtype.kind=="u" and p.itemsize<=2 for p in planes):
@@ -64,9 +72,12 @@ def pooled(images, j):
             last = first+1
         if lo==hi:
             lo,hi = first,last
-        occupied = np.arange(first,last+1)
-        bins = np.histogram(occupied, bins=96, range=(first,last), weights=counts[first:last+1])[0]
-        return bins, float(first), float(last), float(lo), float(hi)
+        # Fiji's sliders cover observed intensities, but its histogram covers
+        # the detector range. Keep this distinction for 8-bit data too.
+        levels = 65536 if any(p.itemsize==2 for p in planes) else 256
+        edges = np.arange(97)*levels//96
+        bins = np.add.reduceat(counts[:levels],edges[:-1])
+        return Distribution(bins,(float(first),float(last)),(float(lo),float(hi)),(0.,float(levels-1)))
     low = min(float(p.min()) for p in planes)
     high = max(float(p.max()) for p in planes)
     if low==high:
@@ -76,7 +87,7 @@ def pooled(images, j):
     lo, hi = np.percentile(flat,[.1,99.9],method="inverted_cdf",overwrite_input=True)
     if lo==hi:
         lo,hi = low,high
-    return counts,low,high,float(lo),float(hi)
+    return Distribution(counts,(low,high),(float(lo),float(hi)),(low,high))
 
 
 def pixmap(image):
@@ -112,6 +123,11 @@ def prepare(browser, result, options, group):
     return Cards(names,panels,chosen,browser.histograms,result_scores(result))
 
 
+def axis_limit(scores):
+    """Use Fiji's shared z-score limits for the chart and each section trace."""
+    return 1.12*max(1.,max((abs(z) for c in scores.values() for z in c.values()),default=0.))
+
+
 class Plot(W.QWidget):
     picked = Signal(str)
 
@@ -124,6 +140,7 @@ class Plot(W.QWidget):
 
     def populate(self, result, cards):
         self.scores = cards.scores
+        self.span = axis_limit(self.scores)
         self.records = sections(result.measurements)
         self.selected = result.selected
         self.update()
@@ -137,13 +154,13 @@ class Plot(W.QWidget):
         p.fillRect(self.rect(),QColor('white'))
         h = self.height()
         values = list(self.scores.values())
-        span = max(1.0, max(abs(z) for channel in values for z in channel.values()))
+        span = self.span
         groups = list(dict.fromkeys(self.records.group))
-        colors = [QColor(code) for code in ("#126ca9","#c16325","#388262","#7944a1","#99365b","#5c7216")]
+        colors = [QColor(code) for code in ("#0072b2","#d55e00","#009e73","#cc79a7","#e69f00","#56b4e9","#644a9b","#505050")]
         ymid = (h-2)/2
         dy = (h-42)/2-10
         slot = (self.width()-44)/len(values)
-        dx = min(62.,slot*.85/len(groups))
+        dx = min(92.,slot*.68)/max(1,len(groups)-1)
         ticks = (span,span/2,0,-span/2,-span) if h>=137 else (span,0,-span)
         for tick in ticks:
             y = round(ymid-tick/span*dy)
@@ -176,22 +193,31 @@ class Plot(W.QWidget):
                 for k,name in enumerate(names):
                     y = ymid-channel[name]/span*dy
                     heights.append(y)
-                    px = x if len(names)==1 else x + (((k*7)%13)-6)*min(2,dx/36)
-                    p.setPen(QPen(QColor("#151e26") if name in self.selected else color,1.6))
-                    p.setBrush(color)
-                    size = 4.5 if name in self.selected else 2.5
+                    px = x + (0,-3,3,-6,6,-9,9)[k%7]*min(1,dx/24)
+                    p.setPen(Qt.NoPen)
+                    dot = QColor(color)
+                    dot.setAlpha(190)
+                    p.setBrush(dot)
+                    size = 3.5
                     p.drawEllipse(QRectF(px-size,y-size,size*2,size*2))
+                    if name in self.selected:
+                        p.setPen(QPen(QColor("#141414"),1.4))
+                        p.setBrush(Qt.NoBrush)
+                        p.drawEllipse(QRectF(px-5,y-5,10,10))
                     self.points.append((px,y,name,label,channel[name]))
-                p.setPen(QPen(color,2))
+                p.setPen(QPen(color,3))
                 bar = min(12,dx*.32)
                 p.drawLine(round(x-bar),round(np.mean(heights)),round(x+bar),round(np.mean(heights)))
         p.end()
 
     def near(self, event):
         xy = event.position()
-        for x,y,name,label,z in reversed(self.points):
-            if (xy.x()-x)**2+(xy.y()-y)**2 < 55:
-                return name,label,z
+        if self.points:
+            def distance(point):
+                return (xy.x()-point[0])**2+(xy.y()-point[1])**2
+            closest = min(self.points,key=distance)
+            if distance(closest)<55:
+                return closest[2:]
 
     def mouseMoveEvent(self, event):
         point = self.near(event)
@@ -231,7 +257,7 @@ class Histogram(W.QWidget):
         self.bins = bins
         self.bounds = (0.,1.)
         self.setMinimumHeight(63)
-        self.setToolTip("Pooled pixel counts. Blue shading marks the display range.")
+        self.setToolTip("Pooled pixel counts across the histogram range. Blue shading marks the display limits.")
 
     def paintEvent(self,event):
         p = QPainter(self)
@@ -254,7 +280,9 @@ class Rail(W.QFrame):
     def __init__(self, window, index, title, color, distribution):
         super().__init__()
         self.win,self.index = window,index
-        bins,self.lower,self.upper,self.lo,self.hi = distribution
+        self.lower,self.upper = distribution.observed
+        self.lo,self.hi = distribution.automatic
+        self.domain = distribution.domain
         if self.lo==self.hi:
             self.lo,self.hi = min(0,self.lo),max(1,self.hi)
         box = W.QVBoxLayout(self)
@@ -270,7 +298,7 @@ class Rail(W.QFrame):
         swatch = QPixmap(14,14)
         swatch.fill(QColor(color))
         title_button.setIcon(QIcon(swatch))
-        self.histogram = Histogram(bins)
+        self.histogram = Histogram(distribution.bins)
         self.histogram.setCursor(Qt.PointingHandCursor)
         self.histogram.clicked.connect(lambda: window.focus_pick(index))
         box.addWidget(self.histogram)
@@ -304,7 +332,8 @@ class Rail(W.QFrame):
 
     def sync(self, bounds):
         self.current_bounds = tuple(bounds)
-        self.histogram.bounds = tuple(max(0.,min(1.,(v-self.lower)/(self.upper-self.lower))) for v in bounds)
+        left,right = self.domain
+        self.histogram.bounds = tuple(max(0.,min(1.,(v-left)/(right-left))) for v in bounds)
         self.histogram.update()
         for slider, edit, value in zip(self.sliders,self.edits,bounds):
             slider.blockSignals(True)
@@ -782,7 +811,7 @@ class SectionCell(W.QWidget):
         self.setAttribute(Qt.WA_TransparentForMouseEvents)
         self.title,self.name,self.cards = title,name,cards
         self.selected,self.suggested = selected,suggested
-        self.span = max([1.]+[abs(v) for c in cards.scores.values() for v in c.values()])*1.12
+        self.span = axis_limit(cards.scores)
 
     def paintEvent(self,event):
         from PySide6.QtCore import QPointF

@@ -112,6 +112,12 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                            f'text-anchor="middle" dominant-baseline="central" font-family="sans-serif" '
                            f'font-size="{face.size}" fill="#202834">{escape(label)}</text>')
                 bounds = (left-face.size/2,middle-span/2,face.size,span)
+            # The editor should move and resize a wrapped caption as one label.
+            if key[0]=="subject" and controls["labels"] and controls["labels"][-1][0]==key:
+                _,(x0,y0,w0,h0) = controls["labels"].pop()
+                x1,y1,w1,h1 = bounds
+                x,y = min(x0,x1),min(y0,y1)
+                bounds = (x,y,max(x0+w0,x1+w1)-x,max(y0+h0,y1+h1)-y)
             controls["labels"].append((key,bounds))
         if preview is not None:
             canvas.info["controls"] = controls

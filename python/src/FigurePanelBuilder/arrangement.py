@@ -3,6 +3,31 @@ from collections import defaultdict
 from math import ceil
 
 
+def row_lines(labels, face, width, heights):
+    """Fit whole words beside panels while retaining the complete label."""
+    words = {name: label.split() for name,label in labels.items()}
+    longest = max((ceil(face.getlength(word)) for parts in words.values()
+                   for word in parts), default=0)
+    target = max(longest, min(96,max(56,width//2)))
+    maximum = max(target,min(260,max(96,width)))
+    for limit in range(target,maximum+1,4):
+        rows = {}
+        for name,parts in words.items():
+            lines = []
+            for word in parts:
+                if lines and face.getlength(lines[-1]+" "+word)<=limit:
+                    lines[-1] += " "+word
+                else:
+                    lines.append(word)
+            if len(lines)*(face.size+3)>heights[name]:
+                break
+            rows[name] = lines or [""]
+        else:
+            return rows
+    # Very short panels may have space for only one line.
+    return {name:[label] for name,label in labels.items()}
+
+
 def arrange(result, titles, captions, heights, width, gap, design, font):
     records = result.measurements.drop_duplicates("image").set_index("image")
     groups = defaultdict(list)
@@ -19,11 +44,15 @@ def arrange(result, titles, captions, heights, width, gap, design, font):
     display_titles = [design.get("label_text",{}).get(title,title) for title in titles]
     header_height = (ceil(max(fonts["channel"].getlength(t) for t in display_titles))+4
                      if rotated else design["channel"])
-    lines = {}
+    labels = {}
     for name, caption in captions.items():
         record = records.loc[name]
         default = " ".join(str(record[k]) for k in ("subject","section") if str(record[k]))
-        lines[name] = [default if caption==name else caption]
+        labels[name] = default if caption==name else caption
+    if vertical or not design["subjects"]:
+        lines = {name:[text] for name,text in labels.items()}
+    else:
+        lines = row_lines(labels,fonts["subject"],width,heights)
     side = ceil(max((fonts["subject"].getlength(line) for values in lines.values()
                      for line in values), default=0)) + label_gap if design["subjects"] else 0
     if design["subjects"] and vertical:
