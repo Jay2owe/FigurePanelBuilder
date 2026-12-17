@@ -2157,6 +2157,39 @@ public class Resave {
     return target
 
 
+def test_new_folder_with_partial_metadata(app,tmp_path):
+    data=np.arange(10000,dtype=np.uint16).reshape(100,100)
+    tifffile.imwrite(tmp_path/"Control_S1.ome.tif",data,ome=True,
+                     metadata={"axes":"YX","PhysicalSizeX":.5,"PhysicalSizeXUnit":"µm",
+                               "PhysicalSizeY":.5,"PhysicalSizeYUnit":"µm"})
+    tifffile.imwrite(tmp_path/"Drug_S1.tif",data)
+    w=fpb.launch(tmp_path)
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        assert w.result is not None,w.status.text()
+        first,second=w.result.selected
+        assert w.options["pixel_size_um"]=={first:.5,second:None}
+        assert w.show_bar.isChecked() and w.length.text()=="10"
+        assert w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
+        w.steps[4].click()
+        ready(w)
+        assert second in w.bar_warning.toPlainText() and first not in w.bar_warning.toPlainText()
+        if os.environ.get("FPB_CAPTURE"):
+            w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"partial-metadata.png"))
+        w.back.click()
+        ready(w)
+        w.show_bar.setChecked(False)
+        ready(w)
+        assert "omitted_bars" not in w.layout_image.info
+        w.steps[4].click()
+        ready(w)
+        assert not w.bar_warning.isVisible()
+    finally:
+        w.close()
+
+
 def test_fiji_partial_calibration_roundtrip(app,tmp_path,monkeypatch):
     from PySide6.QtWidgets import QFileDialog
     from xml.etree import ElementTree
@@ -2173,8 +2206,9 @@ def test_fiji_partial_calibration_roundtrip(app,tmp_path,monkeypatch):
         ready(w)
         first,second=w.result.selected
         w.calibration[first]=(.5,.5)
-        w.allow_partial_bars=True
-        w.show_bar.setChecked(True)
+        assert w.allow_partial_bars and w.show_bar.isChecked()
+        assert w.length.text()=="100"
+        assert set(w.layout_image.info["omitted_bars"])=={first,second}
         w.length.setText("10")
         w.changed()
         ready(w)
@@ -2273,6 +2307,7 @@ def test_can_return_to_fix_empty_picks_and_invalid_scale(app):
         ready(w)
         w.next.click()
         ready(w)
+        w.allow_partial_bars=False
         w.pixel.clear()
         ready(w)
         assert w.result is None
@@ -2341,14 +2376,25 @@ def test_partial_scale_bar_export(app,tmp_path,monkeypatch):
         w.calibration[first]=(.4,.8)
         w.pixel.clear()
         ready(w)
-        assert w.result is None and "Missing pixel size" in w.status.text()
-        def opt_in():
+        assert w.allow_partial_bars and w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
+        def toggle_policy():
             dialog=app.activeModalWidget()
             dialog.findChild(W.QCheckBox).click()
             if os.environ.get("FPB_CAPTURE"):
                 dialog.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"partial-calibration.png"))
             next(b for b in dialog.findChildren(W.QPushButton) if b.text()=="Apply").click()
-        QTimer.singleShot(30,opt_in)
+        QTimer.singleShot(30,toggle_policy)
+        w.calibrate()
+        ready(w)
+        assert w.result is None and "Missing pixel size" in w.status.text()
+        strict=tmp_path/"strict.fpb.json"
+        monkeypatch.setattr(W.QFileDialog,"getSaveFileName",lambda *args:(str(strict),""))
+        monkeypatch.setattr(W.QFileDialog,"getOpenFileName",lambda *args:(str(strict),""))
+        w.save_project_button.click()
+        ready(w)
+        w=open_another(w)
+        assert not w.allow_partial_bars and w.result is None,w.status.text()
+        QTimer.singleShot(30,toggle_policy)
         w.calibrate()
         ready(w)
         assert w.result is not None,w.status.text()
@@ -2433,7 +2479,7 @@ def test_mixed_calibration_sources(app):
         w.orientations[first]="rotate-left"
         w.pixel.clear()
         ready(w)
-        assert "Missing pixel size" in w.status.text()
+        assert w.layout_image.info["omitted_bars"]=={second:"Missing pixel size"}
         observed=[]
         def edit():
             dialog=app.activeModalWidget()

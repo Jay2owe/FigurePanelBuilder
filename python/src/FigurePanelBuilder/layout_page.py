@@ -132,7 +132,7 @@ class LayoutPage:
         self.reset_layout()
 
     def reset_layout(self):
-        self.allow_partial_bars = False
+        self.allow_partial_bars = True
         self.free_positions, self.label_text = {}, {}
         self.headings, self.assignments, self.calibration = {}, {}, {}
         self.group_list.clear()

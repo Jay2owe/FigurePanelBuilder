@@ -674,15 +674,15 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.merge.setEnabled(len(result.ranges)>1)
         self.pixel.setText("0.5" if example else "")
         embedded = result.settings.get("embedded_pixel_sizes_um",{})
-        calibrated = bool(embedded) and all(n in embedded for n in names)
+        calibrated = [n for n in names if n in embedded]
         self.pixel.setPlaceholderText("Embedded metadata" if calibrated else "e.g. 0.5")
         if calibrated:
-            shortest = min(result.images[n].shape[2]*embedded[n][0] for n in names)
+            shortest = min(result.images[n].shape[2]*embedded[n][0] for n in calibrated)
             length = next((v for v in (50,20,10,5,2,1,.5,.2,.1) if v<=shortest*.3),shortest*.2)
             self.length.setText(format_length(length))
         else:
-            self.length.setText("10")
-        self.show_bar.setChecked(example or calibrated)
+            self.length.setText("10" if example else "100")
+        self.show_bar.setChecked(True)
         self.reset_export_report()
         self.destination.clear()
         if restore:
