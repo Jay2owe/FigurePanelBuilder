@@ -87,6 +87,8 @@ The suggestion averages each subject's sections first. It ranks subjects by dist
 
 Choose **All in one row** to put the groups side by side. **One group per row** stacks them again. Select a row and use **Move up**, **Move down**, **Row +** or **Row −** to adjust the arrangement. Double-click a row label to replace it. Long horizontal labels wrap at word boundaries when there is space beside the panel. Edit the whole label in one go. Hold **Ctrl** and scroll over the area you want to enlarge. Drag the figure to pan. Choose **Fit** to see the entire figure again. Drag the divider to give the preview or controls more room.
 
+**Cell size (px)** sets the width and height of each square in the figure. Rectangular images keep their proportions. Black space fills the unused part of each square. Scale bars use the width of the image itself. Rotating a panel keeps the surrounding rows in place.
+
 Hover over a panel to show four arrows. The top two rotate the image and the bottom two flip it. All channels and the merge turn together. To undo all turns for that image, choose **Reset** in **Choose images**.
 
 In **Scale bar**, choose a length from the menu or type a custom length in micrometres. Check the calibration before exporting.
@@ -95,7 +97,7 @@ In **Scale bar**, choose a length from the menu or type a custom length in micro
 
 ![Spacing controls for rows, groups, outer margin and adjacent channels](desktop-spacing.png)
 
-**Inner gap** separates channels within an image. **Column gap** separates groups. **Margin** adds whitespace around the figure. **Cancel** restores your previous settings.
+**Inner gap** separates channels within an image. **Group column gap** separates groups placed side by side. **Row gap** separates rows of groups. Within a group, the smaller of **Inner gap** and **Row gap** separates stacked images. **Margin** adds whitespace around the figure. **Cancel** restores your previous settings.
 
 ### Edit the text around the panels
 
@@ -107,7 +109,7 @@ Choose **External labels…**, click a label in the preview and edit **Text**. *
 
 ![A channel name and calibrated scale bar with yellow drag handles](desktop-annotations.png)
 
-The demo starts with channel names inside the panels. In **Annotations…**, choose a **Mode**. For **Custom**, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. The colour applies to both the label and the scale bar. Pick a length or type a custom value in micrometres.
+The demo starts with channel names inside the panels. In **Annotations…**, choose a **Mode**. **Image name** combines group, subject and section. Use **Custom** with `{image}` for the source name. For **Custom**, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. The colour applies to both the label and the scale bar. Pick a length or type a custom value in micrometres.
 
 Drag the label or bar to move it. The position control reads **Free position** between corners. Turn off **Snap dragged objects to corners** to place it close to the edge without snapping. To return to a corner, choose it in the position control.
 
