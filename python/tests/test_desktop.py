@@ -239,6 +239,42 @@ def test_layout_hover_turns_all_channels_and_exports(app,tmp_path):
         w.close()
 
 
+def test_annotation_output_and_length(app,tmp_path):
+    from xml.etree import ElementTree
+    from FigurePanelBuilder.layout import format_length
+    assert format_length(10.)=="10"
+    assert format_length(.000000125)=="0.000000125"
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.steps[3].click()
+        ready(w)
+        w.fields["mode"].setCurrentText("Custom")
+        w.fields["custom"].setText("View {output}")
+        w.length_menu.setEditText("12.3456789")
+        ready(w)
+        assert w.result is not None,w.status.text()
+        assert w.length.width()>=w.length.fontMetrics().horizontalAdvance(w.length.text())+6
+        if os.environ.get("FPB_CAPTURE"):
+            assert w.grab().save(str(Path(os.environ["FPB_CAPTURE"])/"annotation-output.png"))
+        w.steps[4].click()
+        ready(w)
+        output=tmp_path/"annotations"
+        w.destination.setText(str(output))
+        w.build_button.click()
+        ready(w)
+        assert w.open_output.isEnabled(),w.status.text()
+        svg=ElementTree.parse(output/"figure.svg")
+        labels=[node.text for node in svg.iter() if node.tag.endswith("}text")]
+        for title in ("Nuclei","Signal","Merge"):
+            assert labels.count("View "+title)==2
+        assert labels.count("12.3456789 um")==6
+        methods=(output/"Supporting files"/"methods.txt").read_text("utf8")
+        assert "Scale bar  12.3456789 micrometres" in methods
+    finally:
+        w.close()
+
+
 def test_layout_pointer_zoom_and_scale_menu(app):
     from PySide6.QtGui import QWheelEvent
     from PySide6.QtCore import QPoint, QPointF
@@ -2472,6 +2508,8 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
         original = w.result.measurements.group.tolist()
         w.quick_grid()
         ready(w)
+        w.length_menu.setEditText("12.3456789")
+        ready(w)
         before = w.result.render(**w.options)
         w.save_project_button.click()
         ready(w)
@@ -2480,6 +2518,7 @@ def test_fiji_quick_grid_preserves_original_groups(app,tmp_path,monkeypatch):
             target=java_resave(target)
         w=open_another(w)
         assert w.pages.currentIndex()==3 and w.grid_groups,w.status.text()
+        assert w.length.text()=="12.3456789"
         assert np.array_equal(before,w.result.render(**w.options))
         w.back.click()
         ready(w)

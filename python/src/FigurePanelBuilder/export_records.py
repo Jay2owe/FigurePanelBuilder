@@ -6,6 +6,7 @@ import numpy as np
 import pandas as pd
 
 from . import _rank_subjects, _rank_fields
+from .layout import format_length
 
 
 PANEL_COLUMNS = (
@@ -35,7 +36,7 @@ def methods_header(result, layout, calibration, choices):
              f"Cell size (px)  {layout['panel_width']}",
              f"Export scale  {choices['scale']}x",
              f"Print resolution  {layout['dpi']} dpi",
-             "Scale bar  "+(f"{bar:g} micrometres" if bar else "off"),
+             "Scale bar  "+(f"{format_length(bar)} micrometres" if bar else "off"),
              f"Depth handling  {settings['projection']}",
              "Selection method  "+("Quick grid" if quick else settings["selection"]),
              "Guiding statistic  "+(settings["guiding_statistic"] if guided else "none"),

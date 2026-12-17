@@ -129,7 +129,7 @@ If a label ends in `...`, the preview and exported figure use a shortened versio
 
 ![A channel name and calibrated scale bar with yellow drag handles](desktop-annotations.png)
 
-The demo starts with channel names inside the panels. In **Annotations…**, choose a **Mode**. **Image name** combines group, subject and section. Use **Custom** with `{image}` for the source name. For **Custom**, combine text with `{channel}`, `{image}`, `{group}`, `{subject}` or `{section}`. The colour applies to both the label and the scale bar. Pick a length or type a custom value in micrometres.
+The demo starts with channel names inside the panels. In **Annotations…**, choose a **Mode**. **Image name** combines group, subject and section. Use **Custom** with `{image}` for the source name. For **Custom**, combine text with `{channel}`, `{output}`, `{image}`, `{group}`, `{subject}` or `{section}`. For example, `{subject} {output}` shows the subject followed by the channel name or `Merge`. The colour applies to both the label and the scale bar. Pick a length or type a custom value in micrometres.
 
 Drag the label or bar to move it. The position control reads **Free position** between corners. Turn off **Snap dragged objects to corners** to place it close to the edge without snapping. To return to a corner, choose it in the position control.
 

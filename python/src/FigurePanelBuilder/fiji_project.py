@@ -6,6 +6,7 @@ from struct import unpack,calcsize
 from xml.etree import ElementTree
 
 from .projects import digest
+from .layout import format_length
 
 PALETTE = dict(red="#ff0000",green="#00ff00",blue="#0000ff",magenta="#ff00ff",
                cyan="#00ffff",yellow="#ffff00",grey="#ffffff",white="#ffffff")
@@ -185,7 +186,7 @@ def apply_fiji(state,result,root):
     enabled = panel.get("bar",False) and bool(required) and all(n in sizes for n in required)
     columns = panel.get("columns",[])
     state.update(mode=0 if quick else 1,manual=[],overrides=overrides,orientations=orientations,order=order,
-                 captions=captions,calibration=calibration,pixel="",length=f"{length:g}",formats=formats,
+                 captions=captions,calibration=calibration,pixel="",length=format_length(length),formats=formats,
                  destination=str(root/output) if output else "",scale=scale-1,inspect=False,
                  assignments=assignments,headings=headings,group=groups[0] if groups else "",step=3 if quick else 0,
                  grid_groups=grid,grid_previous=dict(mode=1,width=220,length="50",assignments={},

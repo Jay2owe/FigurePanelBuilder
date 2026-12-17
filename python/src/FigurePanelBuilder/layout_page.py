@@ -59,7 +59,8 @@ class LayoutPage:
         self.length_menu.setEditable(True)
         self.length_menu.setInsertPolicy(W.QComboBox.NoInsert)
         self.length_menu.setAccessibleName("Scale bar length in micrometres")
-        self.length_menu.setMaximumWidth(84)
+        self.length_menu.setMinimumContentsLength(11)
+        self.length_menu.setSizeAdjustPolicy(W.QComboBox.AdjustToMinimumContentsLengthWithIcon)
         self.length = self.length_menu.lineEdit()
         self.bar_corner = combo(CORNERS)
         self.bar_corner.currentIndexChanged.connect(self.changed)
@@ -101,7 +102,7 @@ class LayoutPage:
                 elif isinstance(default,str):
                     field = W.QLineEdit(default)
                     field.textChanged.connect(self.changed)
-                    field.setToolTip("Use {channel}, {image}, {group}, {subject} or {section}.")
+                    field.setToolTip("Use {channel}, {output}, {image}, {group}, {subject} or {section}.")
                 else:
                     low = 0 if title=="Spacing" or key.endswith("_gap") else 1
                     limits = {"annotation_size":(8,96), "thickness":(1,30)}

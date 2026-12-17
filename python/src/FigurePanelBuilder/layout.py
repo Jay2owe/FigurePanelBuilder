@@ -15,6 +15,11 @@ import pandas as pd
 PALETTE = ("#57D9FF", "#FF659E", "#F6D557", "#8CEF8D", "#B0A8FF")
 
 
+def format_length(value):
+    """Match Fiji's plain decimal scale caption without rounding significant digits."""
+    return np.format_float_positional(float(value), trim="-")
+
+
 def _font(size,bold=False):
     names = (("DejaVuSans-Bold.ttf","arialbd.ttf","LiberationSans-Bold.ttf") if bold else
              ("DejaVuSans.ttf","Arial.ttf","LiberationSans-Regular.ttf"))
@@ -197,7 +202,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
             if design and design["annotation"]:
                 record = result.measurements.loc[result.measurements.image == name].iloc[0]
                 note = design["annotation"]
-                for token, value in dict(channel=title, image=name, group=record.group,
+                for token, value in dict(channel=title, output=title, image=name, group=record.group,
                                          subject=record.subject, section=record.section).items():
                     note = note.replace("{" + token + "}", str(value))
                 note = " ".join(note.split())
@@ -232,7 +237,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     bx = inset if corner.endswith("left") else width-inset-length
                     by = inset if corner.startswith("Top") else height-inset-thickness
                 face = _font(int(max(8,int(design["annotation_size"]*.78+.5))*style+.5),True)[0]
-                caption = f"{scale_bar_um:g} um"
+                caption = f"{format_length(scale_bar_um)} um"
                 span = math.ceil(face.getlength(caption))
                 tx = min(width-span,max(0,bx+(length-span)//2))
                 ty = by+thickness+3 if by+thickness//2<height//2 else by-4-face.size
@@ -247,7 +252,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                 text(x+tx,y+ty+face.size//2,caption,fill=ink,face=face)
             elif scale_bar_um is not None:
                 face, unicode_units = _font(min(16,size))
-                caption = f"{scale_bar_um:g} " + ("µm" if unicode_units else "um")
+                caption = f"{format_length(scale_bar_um)} " + ("µm" if unicode_units else "um")
                 box = max(length, math.ceil(face.getlength(caption))) + 12
                 if box > width - 8:
                     raise ValueError("Scale label does not fit")

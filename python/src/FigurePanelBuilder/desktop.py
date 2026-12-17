@@ -20,7 +20,7 @@ from .export_page import ExportPage
 from .project_page import Projects
 from .layout_page import LayoutPage
 from .chooser import ChoicePage, prepare
-from .layout import PALETTE
+from .layout import PALETTE, format_length
 from .preview import Browser, first_look
 
 STEPS = ("Images", "Channels", "Choose images", "Layout", "Export")
@@ -677,7 +677,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         if calibrated:
             shortest = min(result.images[n].shape[2]*embedded[n][0] for n in names)
             length = next((v for v in (50,20,10,5,2,1,.5,.2,.1) if v<=shortest*.3),shortest*.2)
-            self.length.setText(f"{length:g}")
+            self.length.setText(format_length(length))
         else:
             self.length.setText("10")
         self.show_bar.setChecked(example or calibrated)
