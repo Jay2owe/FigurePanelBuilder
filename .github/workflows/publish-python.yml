@@ -46,8 +46,43 @@ jobs:
           name: python-distributions
           path: python/dist/
           if-no-files-found: error
-  publish:
+  windows-editor:
     needs: build
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist
+      - name: Exercise the installed wheel with Windows mouse messages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $wheel = (Get-Item dist/*.whl).FullName
+          python -m pip install pytest pywin32 $wheel
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          $env:FPB_CAPTURE = (New-Item -ItemType Directory -Path "$env:RUNNER_TEMP/editor-check").FullName
+          python -I -m pytest -q -o pythonpath= python/tests/test_native_windows.py
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          foreach ($name in 'native-inspect-1.png','native-inspect-2.png','native-second-group.png','windows-layout.png') {
+            if (!(Test-Path "$env:FPB_CAPTURE/$name")) { throw "Missing editor capture $name" }
+          }
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: windows-editor
+          path: ${{ runner.temp }}/editor-check
+          if-no-files-found: error
+
+  publish:
+    needs: [build, windows-editor]
     runs-on: ubuntu-latest
     environment:
       name: pypi
