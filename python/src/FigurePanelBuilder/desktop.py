@@ -1,11 +1,12 @@
 """Qt desktop workflow. All measurements and exports use the public pipeline."""
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import CancelledError, ThreadPoolExecutor
+from threading import Event
 from dataclasses import replace
 from pathlib import Path
 from functools import partial
 from math import isfinite
 
-from PySide6.QtCore import QPointF, Qt, QTimer, QUrl, Signal
+from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, QUrl, Signal
 from PySide6.QtGui import QDesktopServices, QImage, QPixmap
 from PySide6.QtWidgets import (
     QApplication, QWidget, QPushButton, QVBoxLayout, QHBoxLayout, QFormLayout,
@@ -18,6 +19,7 @@ from .metadata_page import MetadataPage
 from .channel_page import ChannelPage
 from .export_page import ExportPage
 from .project_page import Projects
+from .history import History
 from .layout_page import LayoutPage
 from .chooser import ChoicePage, prepare
 from .layout import PALETTE, format_length
@@ -101,8 +103,27 @@ class Preview(QGraphicsView):
     picked = Signal(str)
     oriented = Signal(str,str)
     panels = ()
+    moving = None
+    dropped = Signal(object, object, object)
+
+    def target_at(self, pos):
+        for key, bounds, panel in reversed(self.controls.get("overlays", [])):
+            if QRectF(*bounds).adjusted(-2,-2,2,2).contains(pos):
+                return key, bounds, panel
+        for key, bounds in self.controls.get("labels", []):
+            if QRectF(*bounds).contains(pos):
+                return "label:" + ":".join(key), bounds, None
+        for name,(x,y,r,b) in self.panels:
+            if x <= pos.x() < r and y <= pos.y() < b:
+                return "panel", (x,y,r-x,b-y), name
+
 
     def mouseMoveEvent(self,event):
+        if self.moving:
+            target, start = self.moving
+            offset = self.mapToScene(event.position().toPoint())-start
+            self.outline.setGeometry(self.mapFromScene(QRectF(*target[1]).translated(offset)).boundingRect())
+            return
         super().mouseMoveEvent(event)
         self.turns.hide()
         if event.buttons() or not self.panels:
@@ -135,9 +156,29 @@ class Preview(QGraphicsView):
 
     def mousePressEvent(self, event):
         self.origin = event.position()
+        if self.panels and event.button()==Qt.LeftButton and (
+                self.move_button.isChecked() or event.modifiers() & Qt.ShiftModifier):
+            start = self.mapToScene(event.position().toPoint())
+            target = self.target_at(start)
+            if target:
+                self.moving = (target,start)
+                self.turns.hide()
+                self.outline.setGeometry(self.mapFromScene(QRectF(*target[1])).boundingRect())
+                self.outline.show()
+                event.accept()
+                return
         super().mousePressEvent(event)
 
     def mouseReleaseEvent(self, event):
+        if self.moving and event.button()==Qt.LeftButton:
+            target,start = self.moving
+            self.moving = None
+            self.outline.hide()
+            end = self.mapToScene(event.position().toPoint())
+            if (event.position()-self.origin).manhattanLength() >= 5:
+                self.dropped.emit(target, end-start, end)
+            event.accept()
+            return
         super().mouseReleaseEvent(event)
         if event.button() == Qt.LeftButton and (event.position()-self.origin).manhattanLength() < 5:
             pos = self.mapToScene(event.position().toPoint())
@@ -148,7 +189,13 @@ class Preview(QGraphicsView):
 
     def __init__(self):
         super().__init__()
+        from PySide6.QtWidgets import QRubberBand
         self.setScene(QGraphicsScene(self))
+        self.controls = {}
+        self.outline = QRubberBand(QRubberBand.Rectangle, self.viewport())
+        self.move_button = QPushButton("Move")
+        self.move_button.setCheckable(True)
+        self.move_button.setToolTip("Drag an image onto another to swap rows. Drag labels, annotations or bars. Hold Shift for temporary move mode.")
         self.setDragMode(QGraphicsView.ScrollHandDrag)
         self.setToolTip("Ctrl + mouse wheel to zoom around the pointer. Drag to pan.")
         self.factor = 0
@@ -212,11 +259,11 @@ class Preview(QGraphicsView):
             self.zoom()
 
 
-class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Projects, QWidget):
+class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Projects, History, QWidget):
     export_progress = Signal(str,int,int)
-    reading = Signal(str, int, object)
+    reading = Signal(str, int, object, int, object)
 
-    def __init__(self, source=None, *, defer_load=False):
+    def __init__(self, source=None, *, defer_load=False, first_page=False):
         super().__init__()
         self.setObjectName("window")
         self.project_title("")
@@ -264,6 +311,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.displayed_page = None
         self.preview.picked.connect(self.preview_clicked)
         self.preview.oriented.connect(self.orient)
+        self.preview.dropped.connect(self.move_element)
         self.view_title = label("", "heading")
         self.group_filter = combo(["All groups"])
         self.group_filter.setMaximumWidth(220)
@@ -279,6 +327,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         zoom.currentIndexChanged.connect(lambda i: self.preview.zoom(i) if i >= 0 else None)
         bar = QHBoxLayout()
         bar.addWidget(self.summary, 1)
+        bar.addWidget(self.preview.move_button)
         bar.addWidget(QLabel("Zoom"))
         bar.addWidget(zoom)
         view.addLayout(bar)
@@ -296,28 +345,51 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         footer = QHBoxLayout()
         self.inspect = QCheckBox("Inspect images")
         self.inspect.toggled.connect(self.reflow)
-        self.guide = button("Guide", lambda: QDesktopServices.openUrl(
-            QUrl("https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md")))
+        self.guide = button("Guide", self.page_help)
+        self.guide.setShortcut("F1")
         self.pending_project = None
         self.relink_button = button("Locate original images…",self.relink_project)
         self.relink_button.hide()
-        recovery = row(self.status,self.relink_button)
+        self.early_button = button("Set up channels…", self.edit_loading_channels)
+        self.early_button.hide()
+        self.early_edits = []
+        self.early_dialog = None
+        recovery = row(self.status,self.early_button,self.relink_button)
         recovery.setStretch(0,1)
         outer.addLayout(recovery)
         footer.addWidget(self.back)
         footer.addWidget(self.inspect)
         footer.addWidget(self.guide)
+        self.build_history()
+        footer.addWidget(self.edit_button)
         self.open_project_button = button("Open project…",self.open_project)
         self.save_project_button = button("Save project…",self.save_project)
         footer.addWidget(self.open_project_button)
         footer.addWidget(self.save_project_button)
         footer.addStretch()
         footer.addWidget(self.source_label)
-        self.cancel_button = button("Cancel",self.request_close)
+        self.load_stop = None
+        self.cancel_button = button("Close",self.request_close)
         footer.addWidget(self.cancel_button)
         footer.addWidget(self.next)
         outer.addLayout(footer)
-        self.build_pages()
+        self.build_metadata()
+        if first_page:
+            self.steps[0].setChecked(True)
+            self.inspector.hide()
+            self.status.setText("Opening images…")
+            self.next.setText("Next: Channels")
+            self.setEnabled(False)
+            QTimer.singleShot(0,partial(self.finish_pages,source,defer_load))
+        else:
+            self.finish_pages(source,defer_load)
+
+    def finish_pages(self,source,defer_load):
+        self.build_channels()
+        self.build_chooser()
+        self.build_layout()
+        self.build_export()
+        self.setEnabled(True)
         self.reading.connect(self.show_progress)
         for t in (self.meta, self.picks, self.channels, self.rows):
             t.currentCellChanged.connect(self.navigate)
@@ -343,16 +415,13 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.pages.addWidget(wrapper)
         return box
 
-    def build_pages(self):
-        self.build_metadata()
-
-        self.build_channels()
-
-        self.build_chooser()
-
-        self.build_layout()
-
-        self.build_export()
+    def page_help(self):
+        anchors = ("1-choose-images-and-assign-labels", "2-choose-channels-and-colours",
+                   "3-compare-sections-and-choose-the-images-to-show",
+                   "4-arrange-groups-label-panels-and-calibrate-scale-bars",
+                   "5-export-the-figure-or-save-measurements")
+        QDesktopServices.openUrl(QUrl("https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Desktop.md#"
+                                     + anchors[self.pages.currentIndex()]))
 
     def number(self, low, high, value):
         spin = QSpinBox()
@@ -398,6 +467,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.pages.setCurrentIndex(index)
         self.inspect.setVisible(index in (0,1))
         self.reflow()
+        self.preview.move_button.setVisible(index == 3)
         self.focus_image.setVisible(index == 0)
         self.group_filter.setVisible(index == 2)
         if not self.updating:
@@ -501,8 +571,14 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         state["options"] = dict(state["options"],merge=self.merge.isChecked())
         self.debounce.stop()
 
+        stop = self.load_stop = Event()
+        self.cancel_button.setText("Stop projection")
+        def checkpoint():
+            if stop.is_set():
+                raise CancelledError()
+
         def read():
-            return _analyze(demo() if source is None else source, recursive=recursive,
+            return _analyze(demo() if source is None else source, recursive=recursive, checkpoint=checkpoint,
                             axes=None if source is None or axes=="Auto" else axes,
                             channels=["Nuclei","Signal"] if source is None else None,
                             source_names=names, desktop=True, percentiles=(0,100),
@@ -535,13 +611,18 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         else:
             self.warming = self.pool.submit(self.browser.sample, *item, 320)
 
-    def show_progress(self, name, count, image):
-        if not self.load_failed or not self.job:
+    def show_progress(self, name, count, image, channels, token):
+        if not self.load_failed or not self.job or token is not self.load_stop or token.is_set():
             return
         if image is not None:
+            self.early_count = channels
+            self.early_button.setVisible(self.source is not None and self.reload_state is None)
             self.preview.show_image(image)
             self.view_title.setText("First image · temporary contrast")
             self.summary.setText(name)
+        if count==0:
+            self.status.setText("Pyramid preview. Reading full-resolution pixels for measurement…")
+            return
         self.status.setText(f"Measuring image {count} · {name} · computing shared limits")
 
     def load(self, source, reload=False, report=None):
@@ -565,10 +646,30 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.active_set = self.source_sets.currentData()
             self.source_notice.setText("Showing flattened RGB colour copies only." if self.active_set==-1 else self.screening_text)
         chosen = report[0][self.active_set] if report else None
+        self.early_edits = []
+        if self.early_dialog is not None:
+            self.early_dialog.close()
+            self.early_dialog.deleteLater()
+            self.early_dialog = None
+        stop = Event()
+        def checkpoint():
+            if stop.is_set():
+                raise CancelledError()
+
         def read():
             def progress(name, planes, count):
-                self.reading.emit(name, count, first_look(planes) if count==1 else None)
+                checkpoint()
+                self.reading.emit(name,count,first_look(planes) if count==1 else None,len(planes),stop)
+            def overview(name,array,order):
+                from . import _project
+                checkpoint()
+                try:
+                    planes = _project(array,order,projection)
+                except ValueError:
+                    return
+                self.reading.emit(name,0,first_look(planes),len(planes),stop)
             return _analyze(demo() if example else source, progress=progress, recursive=recursive, desktop=True, source_names=chosen,
+                           checkpoint=checkpoint, overview=overview,
                            axes=None if example or axes == "Auto" else axes,
                            channels=["Nuclei","Signal"] if example else None,
                            percentiles=(0,100), projection=projection)
@@ -591,9 +692,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.view_title.clear()
         self.summary.clear()
         self.load_failed = True
+        self.load_stop = stop
+        self.cancel_button.setText("Stop loading")
         if folder and report is None:
             from .sources import inspect_folder
-            self.start(partial(inspect_folder,source,recursive,None if axes=="Auto" else axes),
+            self.start(partial(inspect_folder,source,recursive,None if axes=="Auto" else axes, checkpoint),
                        partial(self.choose_sources,source,reload),"Checking image types…")
             return
         self.start(read, partial(self.loaded,source,reload), "Reading images…")
@@ -607,6 +710,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.grid_groups = {}
         self.grid_previous = None
         self.source = source
+        self.reset_history()
         self.base = result
         self.orientations.clear()
         self.overrides.clear()
@@ -663,6 +767,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             self.ranking.setCurrentIndex(0)
         figure_name = self.figure_name if reload else ""
         self.init_channels()
+        self.apply_early_channels()
         if measurement and set(measurement["values"])==set(self.base.images):
             self.set_measurement(measurement["column"],measurement["values"])
         self.figure_name = figure_name
@@ -819,13 +924,26 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                     self.rows.setCurrentCell(i,0)
                     break
 
+    def dragging_limits(self):
+        return any(slider.isSliderDown() for slider in self.sliders) or any(
+            slider.isSliderDown() for rail in getattr(self, "rails", ()) for slider in rail.sliders)
+
+    def finish_drag(self):
+        if not self.updating:
+            self.result = None
+            self.debounce.start(0)
+
     def changed(self,*_):
         if not self.updating:
             if hasattr(self,"export_log") and not self.export_log.isHidden():
                 self.reset_export_report()
             self.export_request = None
             self.result = None
-            self.debounce.start(90)
+            if self.dragging_limits():
+                if not self.debounce.isActive():
+                    self.debounce.start(33)
+            else:
+                self.debounce.start(90)
 
     def snapshot(self,validating=None):
         if self.active_input != (self.axes.currentText(),self.projection.currentIndex()):
@@ -1016,10 +1134,12 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
                 self.sync_limits(source_channel)
             group = self.group_filter.currentText() if self.group_filter.currentIndex()>0 else None
             if page == 2:
-                self.start(partial(prepare,self.browser,result,options,self.target_group()),
+                self.start(partial(prepare,self.browser,result,options,self.target_group(),
+                                   112 if self.dragging_limits() else 320),
                            partial(self.populate_choices,result,options),"Updating sections…",lock=False)
                 return
-            self.start(partial(self.browser.render, result, options, page, focus, channel, group),
+            self.start(partial(self.browser.render, result, options, page, focus, channel, group,
+                               draft=self.dragging_limits()),
                        partial(self.display, result, options, page, focus, channel),
                        "Updating preview…",lock=False)
         except Exception as e:
@@ -1039,10 +1159,14 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         ][page])
         if page==3:
             self.layout_image = self.browser.layout_image
+            self.preview.controls = self.layout_image.info.get("controls",{})
             for dialog in self.dialogs.values():
                 if dialog.isVisible():
                     dialog.refresh(self.layout_image)
         self.draw(result, options, image)
+        if getattr(self,"stopped_projection",False):
+            self.stopped_projection = False
+            self.status.setText("Projection stopped. The previous projection is still active.")
         if getattr(self,"projection_warning",None):
             self.error(self.projection_warning)
             self.projection_warning = None
@@ -1052,6 +1176,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
 
     def draw(self,result,options,image):
         self.result,self.options = result,options
+        self.record_history()
         self.preview.show_image(image)
         count = len(result.selected)
         channels = len(result.ranges)
@@ -1085,7 +1210,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         elif result.settings.get("first_frame_only"):
             self.status.setText("Time series detected. Only the first time point is included.")
         elif page == 3:
-            self.status.setText("Hover to rotate or flip. Click a row to select it. Ctrl + mouse wheel to zoom. Drag to pan.")
+            self.status.setText("Shift + drag to move labels or swap image rows. Drag to pan. Ctrl + wheel to zoom.")
         elif page == 4:
             self.status.setText("Export complete. Open folder to review the files." if self.open_output.isEnabled() and self.export_log.isVisible() else "Check the figure and choose where to save it.")
         else:
@@ -1120,6 +1245,30 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             step.setEnabled(True)
         self.back.setEnabled(self.pages.currentIndex()>0)
         self.next.setEnabled(True)
+        if self.load_stop is not None:
+            stopped = self.load_stop.is_set()
+            self.load_stop = None
+            self.early_button.hide()
+            self.cancel_button.setText("Close")
+            self.cancel_button.setEnabled(True)
+            if stopped and getattr(self,"projection_in_progress",False):
+                self.projection_in_progress = False
+                self.updating = True
+                self.projection.setCurrentIndex(self.active_input[1])
+                self.updating = False
+                self.stopped_projection = True
+                self.refresh()
+                return
+            if stopped:
+                if self.early_dialog:
+                    self.early_dialog.close()
+                self.preview.scene().clear()
+                self.view_title.clear()
+                self.go(0)
+                self.clear_inputs()
+                self.reload_button.setText("Retry")
+                self.status.setText("Loading stopped. Retry or choose another source.")
+                return
         if getattr(self,"pending_projection",False) and not locked:
             self.pending_projection = False
             self.pending = False
@@ -1149,6 +1298,8 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
             if self.cancelling:
                 self.finish_export(e)
             if self.load_failed:
+                if self.early_dialog:
+                    self.early_dialog.close()
                 self.preview.scene().clear()
                 self.go(0)
                 self.clear_inputs()
@@ -1210,6 +1361,11 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         return answer==QMessageBox.Close
 
     def request_close(self):
+        if self.load_stop is not None:
+            self.load_stop.set()
+            self.cancel_button.setEnabled(False)
+            self.status.setText("Stopping after the current image…")
+            return
         if self.job and self.job[2]:
             self.error("Allow the current operation to finish before closing.")
         elif self.confirm_close():
@@ -1226,6 +1382,7 @@ class Window(MetadataPage, ChannelPage, ChoicePage, LayoutPage, ExportPage, Proj
         self.debounce.stop()
         self.timer.stop()
         self.idle.stop()
+        self.discard_draft()
         self.pool.shutdown(wait=False,cancel_futures=True)
         _windows.discard(self)
         super().closeEvent(event)
@@ -1240,7 +1397,7 @@ def launch(source=None):
     if standalone:
         app = QApplication(["FigurePanelBuilder"])
         app.setStyle("Fusion")
-    window = Window(source)
+    window = Window(source,first_page=standalone)
     show_window(window)
     if standalone:
         app.exec()

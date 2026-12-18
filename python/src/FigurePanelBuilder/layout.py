@@ -10,7 +10,6 @@ from pathlib import Path
 
 from PIL import Image, ImageColor, ImageDraw, ImageFont
 import numpy as np
-import pandas as pd
 
 PALETTE = ("#57D9FF", "#FF659E", "#F6D557", "#8CEF8D", "#B0A8FF")
 
@@ -157,10 +156,12 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
         svg.append(f'<text x="{x}" y="{y}" text-anchor="{anchor}" dominant-baseline="central" '
                    f'{weight}font-family="sans-serif" font-size="{face.size}" fill="{fill}">{escape(label)}</text>')
 
-    controls = {"labels":[]}
+    controls = {"labels":[], "overlays":[]}
     if design:
         for left, middle, label, center, face, key, rotation in external:
             span = math.ceil(face.getlength(label))
+            dx, dy = design.get("free_positions", {}).get("label:" + ":".join(key), (0,0))
+            left, middle = left+round(dx), middle+round(dy)
             if rotation=="Horizontal":
                 text(left, middle, label, center, face=face)
                 bounds = (left-span/2 if center else left, middle-face.size/2, span, face.size)
@@ -178,6 +179,9 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                            f'text-anchor="middle" dominant-baseline="central" font-family="sans-serif" '
                            f'{weight}font-size="{face.size}" fill="#202834">{escape(label)}</text>')
                 bounds = (left-face.size/2,middle-span/2,face.size,span)
+            if (dx or dy) and (bounds[0] < 0 or bounds[1] < 0 or
+                               bounds[0]+bounds[2] > w or bounds[1]+bounds[3] > h):
+                raise ValueError("A moved label falls outside the figure. Undo or reset positions.")
             # The editor should move and resize a wrapped caption as one label.
             if key[0]=="subject" and controls["labels"] and controls["labels"][-1][0]==key:
                 _,(x0,y0,w0,h0) = controls["labels"].pop()
@@ -274,7 +278,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     raise ValueError("Shorten the annotation or reduce its font size.")
                 left = x+inset_px if corner.endswith("left") else x+width-span-inset_px
                 inset = face.size//2+inset_px
-                if draw_bar and not free and corner == design["bar_corner"]:
+                if draw_bar and not ("bar" in free or "note" in free) and corner == design["bar_corner"]:
                     inset += 40
                 if inset+face.size//2 > height:
                     raise ValueError("Use different corners for the annotation and scale bar.")
@@ -285,11 +289,15 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
                     center_y = y+min(height-face.size,int(height*fy+.5))+face.size//2
                 if first:
                     controls["note"] = (left-x,center_y-y-face.size//2,span,face.size)
+                if preview is not None:
+                    controls["overlays"].append(("note",(left,center_y-face.size//2,span,face.size),(x,y,width,height)))
                 text(left,center_y,note,fill=design["ink"],face=face)
             if draw_bar and design:
                 bx,by,thickness,tx,ty,caption,face = placement
                 if first:
                     controls["bar"] = (bx,by,length,thickness)
+                if preview is not None:
+                    controls["overlays"].append(("bar",(x+bx,y+by,length,thickness),(x,y,width,height)))
                 ink = design["ink"]
                 draw.rectangle(((x+bx)*scale,(y+by)*scale,(x+bx+length)*scale-1,
                                 (y+by+thickness)*scale-1),fill=ink)
@@ -333,6 +341,7 @@ def compose(result, colors, merge, pixel_size_um, scale_bar_um, width, gap, dpi,
 
 
 def write(result, path, bundle):
+    import pandas as pd
     if path.exists():
         raise FileExistsError(f"Choose a new output directory: {path}")
     canvas, svg, panels, layout = bundle

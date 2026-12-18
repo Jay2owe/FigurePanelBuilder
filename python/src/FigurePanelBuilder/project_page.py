@@ -79,6 +79,7 @@ class Projects:
         self.setWindowTitle("FigurePanelBuilder"+(" — "+name if name else ""))
 
     def project_saved(self,path):
+        self.discard_draft()
         self.project_title(Path(path).name)
         self.status.setText(f"Project saved in {path}")
 
@@ -88,6 +89,12 @@ class Projects:
             return
         name = W.QFileDialog.getOpenFileName(self,"Open project","","FigurePanelBuilder projects (*.fpb.json *.fpb.xml)")[0]
         if not name:
+            return
+        self.open_project_path(name)
+
+    def open_project_path(self,name):
+        if self.job:
+            self.error("Wait for the current step to finish.")
             return
         try:
             state = read_project(Path(name))

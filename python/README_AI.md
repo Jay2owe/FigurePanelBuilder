@@ -1,6 +1,6 @@
 # FigurePanelBuilder agent guide
 
-Package version: `0.5.0`
+Package version: `0.5.1rc1`
 
 Read-only usage guide generated from the package's public context module.
 

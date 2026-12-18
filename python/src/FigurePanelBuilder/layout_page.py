@@ -209,6 +209,35 @@ class LayoutPage:
                     index = next(i for i in range(self.rows.rowCount()) if self.rows.item(i,2).text()==group)
                     self.rows.setCurrentCell(index,0)
 
+    def move_element(self, target, delta, end):
+        if self.job or self.result is None or self.pages.currentIndex()!=3:
+            return
+        key, bounds, panel = target
+        if key == "panel":
+            names = [self.rows.item(i,0).text() for i in range(self.rows.rowCount())]
+            for name,(x,y,r,b) in self.preview.panels:
+                if x <= end.x() < r and y <= end.y() < b and name != panel:
+                    self.rows.setCurrentCell(names.index(panel),0)
+                    self.move_row(names.index(name)-names.index(panel))
+                    return
+            return
+        x,y,width,height = bounds
+        if panel is None:
+            dx,dy = self.free_positions.get(key,(0,0))
+            size = self.layout_image.size
+            dx += max(-x,min(delta.x(),size[0]-x-width))
+            dy += max(-y,min(delta.y(),size[1]-y-height))
+            self.free_positions[key] = (round(dx),round(dy))
+        else:
+            left,top,w,h = panel
+            self.free_positions[key] = (max(0,min(1,(x+delta.x()-left)/w)),
+                                        max(0,min(1,(y+delta.y()-top)/h)))
+        self.changed()
+
+    def reset_positions(self):
+        self.free_positions.clear()
+        self.changed()
+
     def move_layout(self, delta):
         if self.row_tabs.currentIndex()==1:
             return self.move_row(delta)

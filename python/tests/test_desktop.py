@@ -2999,3 +2999,226 @@ def test_pyflash_measurement(app,tmp_path,monkeypatch):
         assert not (support/"group_quantification.csv").exists()
     finally:
         w.close()
+
+
+def test_stop_loading_then_retry(app, monkeypatch):
+    from threading import Event
+    from FigurePanelBuilder import desktop
+    entered, resume = Event(), Event()
+    real = desktop._analyze
+
+    def wait_for_click(*args, **kwargs):
+        entered.set()
+        assert resume.wait(10)
+        return real(*args, **kwargs)
+
+    w = desktop.launch()
+    ready(w)
+    monkeypatch.setattr(desktop, "_analyze", wait_for_click)
+    w.load(None)
+    try:
+        assert entered.wait(10)
+        assert w.cancel_button.text() == "Stop loading"
+        w.cancel_button.click()
+    finally:
+        resume.set()
+    ready(w)
+    assert w.isVisible() and w.base is None and w.result is None
+    assert "Loading stopped" in w.status.text()
+    assert w.cancel_button.text() == "Close" and w.cancel_button.isEnabled()
+    w.reload_button.click()
+    ready(w)
+    assert len(w.base.images) == 6
+    w.close()
+
+
+def test_drag_resolves_to_full_preview_and_histogram_is_display_only(app):
+    w = fpb.launch()
+    try:
+        ready(w)
+        w.go(2)
+        ready(w)
+        rail = w.rails[0]
+        raw = rail.histogram.bins.copy()
+        limits = dict(w.result.ranges)
+        rail.log_counts.click()
+        assert rail.histogram.logarithmic == rail.log_counts.isChecked()
+        np.testing.assert_array_equal(rail.histogram.bins, raw)
+        assert w.result.ranges == limits
+        slider = rail.sliders[1]
+        slider.setSliderDown(True)
+        slider.setValue(rail.precision//2)
+        ready(w)
+        name = w.cards.names[0]
+        assert max(w.cards.panels[name][0].size) == 112
+        slider.setSliderDown(False)
+        ready(w)
+        assert max(w.cards.panels[name][0].size) == 160
+        image = w.cards.panels[name][0]
+        key = w.browser.composite.cache_info()
+        assert w.browser.tile(w.result,w.options,name,[0],320) is image
+        assert w.browser.composite.cache_info().hits == key.hits+1
+        assert w.grid.cellWidget(w.grid.currentRow(),0).inspected
+        w.mode.setCurrentIndex(2)
+        ready(w)
+        for i, name in enumerate(w.cards.names):
+            assert w.grid.cellWidget(i,0).manual == (name in w.result.selected)
+    finally:
+        w.close()
+
+
+def test_layout_drag_history_recovery_replay(app,tmp_path,monkeypatch):
+    import pandas as pd
+    from PySide6.QtCore import QRectF, QPointF
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QPlainTextEdit
+    from FigurePanelBuilder import history, desktop
+    monkeypatch.setattr(history,"draft_dir",lambda:tmp_path/"Recovery")
+    source=tmp_path/"images"
+    source.mkdir()
+    for name,array in fpb.demo().items():
+        tifffile.imwrite(source/(name+".tif"),array,metadata={"axes":"CYX"})
+    w = fpb.launch(source)
+    other = None
+    try:
+        ready(w)
+        w.go(3)
+        ready(w)
+        preview = w.preview
+        preview.move_button.click()
+        preview.zoom(2)
+
+        def drag(a,b):
+            p,q = [preview.mapFromScene(pt) for pt in (a,b)]
+            QTest.mousePress(preview.viewport(),Qt.LeftButton,Qt.NoModifier,p)
+            QTest.mouseMove(preview.viewport(),q)
+            QTest.mouseRelease(preview.viewport(),Qt.LeftButton,Qt.NoModifier,q)
+            ready(w)
+
+        def centre(box):
+            x,y,r,b = box
+            return QPointF((x+r)/2,(y+b)/2)
+
+        key, box = preview.controls["labels"][0]
+        point = QRectF(*box).center()
+        drag(point,point+QPointF(15,0))
+        assert w.free_positions["label:"+":".join(key)] == (15,0)
+        point = QRectF(*preview.controls["overlays"][0][1]).center()
+        drag(point,point+QPointF(15,10))
+        assert "note" in w.free_positions
+        before = w.result.selected.copy()
+        drag(centre(preview.panels[0][1]),centre(preview.panels[-1][1]))
+        assert w.result.selected == before[::-1]
+        w.undo_action.trigger()
+        ready(w)
+        assert w.result.selected == before
+        w.redo_action.trigger()
+        ready(w)
+        assert w.result.selected == before[::-1]
+        w.save_draft()
+        assert w.draft_path.is_file()
+        w.list_drafts()
+        existing = desktop._windows.copy()
+        w.recover_menu.actions()[0].trigger()
+        ready(w)
+        other, = desktop._windows-existing
+        ready(other)
+        expected = w.result.render(**w.options).tobytes()
+        assert other.result.render(**other.options).tobytes()==expected
+        other.show_python()
+        code = other.code_dialog.findChild(QPlainTextEdit).toPlainText()
+        context = {}
+        exec(code,context)
+        pd.testing.assert_frame_equal(context["table"],w.result.measurements)
+        assert context["figure"].tobytes()==expected
+        tifffile.imwrite(next(source.glob("*.tif")),np.zeros((2,30,30),dtype="uint16"),metadata={"axes":"CYX"})
+        with pytest.raises(ValueError,match="Source images changed"):
+            exec(code,{})
+    finally:
+        if other:
+            other.close()
+        w.close()
+    assert not list((tmp_path/"Recovery").glob("*.json"))
+
+
+def test_progressive_folder_channels_and_pyramid(app,tmp_path,monkeypatch):
+    import threading
+    import FigurePanelBuilder.desktop as desktop
+    from FigurePanelBuilder.sources import ordered_tiffs
+    full = np.arange(256*256,dtype=np.uint16).reshape(256,256)
+    for name in ("A_1","B_2","B_3"):
+        with tifffile.TiffWriter(tmp_path/(name+".tif")) as writer:
+            writer.write(full,subifds=1,metadata={"axes":"YX"})
+            writer.write(np.zeros((64,64),dtype=np.uint16),subfiletype=1,metadata={"axes":"YX"})
+    seen = []
+    barrier = threading.Barrier(2)
+    def read(path):
+        if path.stem in ("A_1","B_2"):
+            barrier.wait(5)
+        yield path.stem
+    assert list(ordered_tiffs(sorted(tmp_path.glob("*.tif")),read,lambda:None)) == ["A_1","B_2","B_3"]
+    resume = threading.Event()
+    original = desktop._analyze
+    def measure(*args,**kwargs):
+        overview = kwargs["overview"]
+        def pause(name,array,order):
+            seen.append(array.shape)
+            overview(name,array,order)
+            assert resume.wait(12)
+        kwargs["overview"] = pause
+        return original(*args,**kwargs)
+    monkeypatch.setattr(desktop,"_analyze",measure)
+    w = desktop.Window(tmp_path,first_page=True)
+    assert w.pages.count()==1
+    w.show()
+    try:
+        limit = time.monotonic()+10
+        while not w.early_button.isVisible():
+            app.processEvents()
+            time.sleep(.01)
+            assert time.monotonic()<limit,w.status.text()
+        assert seen == [(64,64)] and w.base is None
+        w.early_button.click()
+        w.early_table.cellWidget(0,1).setText("Nuclei")
+        w.stage_channels()
+    finally:
+        resume.set()
+        ready(w)
+    try:
+        assert w.pages.count()==5
+        assert list(w.result.ranges)==["Nuclei"]
+        for plane in w.result.images.values():
+            np.testing.assert_array_equal(plane[0],full)
+        assert not w.early_button.isVisible()
+    finally:
+        w.close()
+
+def test_inspect_without_selection_and_stop_projection(app):
+    from PySide6.QtWidgets import QComboBox,QGraphicsView
+    w=fpb.launch()
+    try:
+        ready(w)
+        w.go(2)
+        ready(w)
+        picks=list(w.result.selected)
+        w.enlarge.click()
+        app.processEvents()
+        section,channel=w.large_dialog.findChildren(QComboBox)
+        section.setCurrentIndex(1)
+        channel.setCurrentIndex(1)
+        assert w.large_dialog.findChild(QGraphicsView).scene().items()
+        w.large_dialog.close()
+        assert list(w.result.selected)==picks
+        w.go(0)
+        ready(w)
+        w.inspect.setChecked(True)
+        assert w.inspector.isVisible() and w.preview.isVisible()
+        w.projection.setCurrentIndex(1)
+        w.projection.activated.emit(1)
+        w.cancel_button.click()
+        ready(w)
+        assert w.projection.currentIndex()==0
+        assert list(w.result.selected)==picks
+        assert "Projection stopped" in w.status.text()
+    finally:
+        w.close()

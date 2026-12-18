@@ -15,6 +15,8 @@ The editor opens with two groups of three synthetic images. **Use demo** reloads
 
 ## 1. Choose images and assign labels
 
+When **Set up channels…** appears during loading, use the first preview to name and colour channels. A reduced preview can appear before all the full images are available. Measurements still use the original pixels. To interrupt the read choose **Stop loading**, then **Retry** or browse to another source. **Stop projection** keeps your previous depth projection.
+
 ![The Images screen shows which files are included and their group, subject and section](desktop-images.png)
 
 - Choose **Open image** for a single file or **Browse** for a folder. Tick **Include subfolders** to search nested folders. If the folder includes different channel counts, choose a matching set above the table. Check that its channels are in the same order. When original files are present, the app leaves out flattened colour copies by default. Hover over the notice to see which files were skipped. Separate series in one TIFF appear as separate entries.
@@ -78,6 +80,12 @@ Choose **Export → Build figure**. When working with images sent from PyFLASH o
 
 ## 3. Compare sections and choose the images to show
 
+To compare sections without changing the selection, click **Inspect larger…** and switch between sections and channels in the two lists. Close the inspector before choosing a section in the grid.
+
+![Inspecting the merged channels of the second control section without changing the picks](desktop-inspector.png)
+
+Read **Suggested** as the recommendation, **Selected** as the current choice and **Manual** as an override. The amber line marks the section you are inspecting. **Log counts** makes small histogram bins easier to see and leaves intensities and rankings unchanged. Drag a display limit for a quick preview. Release it to see the final detail.
+
 ![The chooser shows histograms, group scores, section thumbnails and current picks](desktop-selection.png)
 
 **Suggested subjects** lists the closest match to each group mean, followed by up to two alternatives. Each subject contributes its average across sections. Each channel contributes its distance from the group mean divided by the range of subject averages. A constant channel contributes zero. The lowest total wins.
@@ -96,6 +104,8 @@ Each dot represents a section. A black ring marks a current pick. The dashed lin
 The suggestion averages each subject's sections first. It ranks subjects by distance from their group mean, dividing each channel's distance by its range across subjects and adding the distances. The editor initially chooses the first section of the highest-ranked subject. You can choose a different section by clicking it.
 
 ## 4. Arrange groups, label panels and calibrate scale bars
+
+Select **Move** or hold **Shift** while dragging. Drop one image onto another to swap their rows. Drag a label, annotation or scale bar to reposition it. Use **Edit → Undo** to reverse a move, or **Edit → Reset label and annotation positions** to start again. Save as a Python project to keep individual label positions.
 
 ![The complete figure changes as you adjust group rows and labels](desktop-layout.png)
 
@@ -200,6 +210,10 @@ For example, a subject with section values 10 and 30 contributes 20. With two ot
 The top-level `manifest.csv` keeps the compact Python panel list and relative paths. Use `Supporting files/methods.txt` to review calibration, display limits and the draft methods paragraph.
 
 ## Save and resume a project
+
+Press **F1** for the guide to the current step. **Edit → Undo** and **Redo** move through edits. After an interruption, choose **Edit → Recover draft** and open the entry for your source. Keep the original images available. Save a named project before closing normally.
+
+Choose **Edit → View Python code** to copy the current channel settings, reviewed picks and layout. The code checks the original source and returns a measurement table and a rendered figure. For images supplied as arrays, provide the original mapping as `images` before running the code.
 
 Choose **Save project…** and give the project a new name. Use a Python project (`.fpb.json`) to save an unfinished manual selection or scale bar. You can reopen the draft and finish it before export. **Open project…** restores the channels, selections, orientations, layout and export settings in a separate window. Your current edits and selected step stay in the original window. The second window opens slightly offset on the same screen. If both show the same project name, look for **(2)** in the new title bar. You can compare the saved layout against your work in progress and close either window independently. Keep the original images and any guiding CSV. The project stores settings and source fingerprints, without copying image pixels. If you moved a folder, locate it when prompted. A change to the source pixels or embedded calibration prevents reopening.
 

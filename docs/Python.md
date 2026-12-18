@@ -98,6 +98,22 @@ print(plane.shape)
 
 ## Worked examples
 
+### Reproduce reviewed picks and layout
+
+Use the `settings` and `layout` dictionaries from **Edit → View Python code** in the [desktop editor](Desktop.md). The generated `settings` include the resolved choices. Keep the source files in place. A saved project on its own does not contain these two dictionaries in this form.
+
+```python
+import FigurePanelBuilder as fpb
+
+result = fpb.replay(settings)
+print(result.selected)
+print(result.ranges)
+table = result.to_dataframe()
+figure = result.render(**layout)
+```
+
+For an array collection, use `fpb.replay(settings, images=images)` with the original mapping of names to arrays. The result is a `PanelResult`. Replay checks the source fingerprints and keeps the reviewed selection. To rank a different dataset, use `fpb.analyze` on that dataset.
+
 ### Compare every section without creating a figure
 
 ```python

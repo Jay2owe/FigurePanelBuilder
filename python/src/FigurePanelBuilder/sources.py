@@ -25,13 +25,15 @@ def image_files(root,recursive):
             yield here/name
 
 
-def inspect_folder(root,recursive,axes):
+def inspect_folder(root,recursive,axes,checkpoint=None):
     """Inspect TIFF and raster headers without guessing channels from RGB colour copies."""
     from pathlib import Path
     import tifffile
     root = Path(root)
     counts, copies, other = {}, [], []
     for path in sorted(image_files(root,recursive)):
+        if checkpoint:
+            checkpoint()
         ext = path.suffix.lower()
         if ext not in SUFFIXES or not path.is_file():
             continue
@@ -98,3 +100,46 @@ def raster(path, *, desktop=False):
         if image.mode=="1":
             image = image.convert("L")
         return np.array(image)
+
+
+def ordered_tiffs(paths, read, checkpoint, limit=32*1024*1024):
+    """Overlap reads only for independent small TIFFs. Yield in source order.
+
+    A worker can decode one series of at most limit bytes. Larger or multi-series
+    files are streamed on the caller instead of retaining a whole file in RAM.
+    """
+    from concurrent.futures import ThreadPoolExecutor
+    from collections import deque
+    from math import prod
+    import tifffile
+
+    def small_file(path):
+        checkpoint()
+        with tifffile.TiffFile(path) as tif:
+            if len(tif.series)!=1:
+                return None
+            series = tif.series[0]
+            if prod(series.shape)*series.dtype.itemsize > limit:
+                return None
+        checkpoint()
+        return list(read(path))
+
+    pending = deque()
+    with ThreadPoolExecutor(max_workers=2,thread_name_prefix="image-read") as pool:
+        try:
+            for path in paths:
+                checkpoint()
+                pending.append((path,pool.submit(small_file,path)))
+                if len(pending)==2:
+                    name,job = pending.popleft()
+                    result = job.result()
+                    checkpoint()
+                    yield from read(name) if result is None else result
+                    del result,job
+            for name,job in pending:
+                checkpoint()
+                result = job.result()
+                yield from read(name) if result is None else result
+        finally:
+            for _,job in pending:
+                job.cancel()

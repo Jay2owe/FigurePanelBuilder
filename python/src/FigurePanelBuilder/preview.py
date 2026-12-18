@@ -30,6 +30,10 @@ class Browser:
         # A closure over the data avoids a self-reference retaining large inputs.
         self.sample = lru_cache(maxsize=128)(
             lambda name, index, width: Browser._sample(images[name][index], width))
+        # Bind only the sampler. A new browser owns each transformed dataset.
+        sample = self.sample
+        self.composite = lru_cache(maxsize=48)(
+            lambda name, layers, width: Browser._compose(sample, name, layers, width))
 
     @staticmethod
     def _sample(plane, width):
@@ -43,20 +47,26 @@ class Browser:
             size, Image.Resampling.BOX))
 
     def tile(self, result, options, name, indexes, width):
-        merged = None
         bounds = list(result.ranges.values())
-        for index in indexes:
-            raw = self.sample(name, index, width)
-            low, high = bounds[index]
+        layers = tuple((i, *bounds[i], options['colors'][i]) for i in indexes)
+        if width <= 320:
+            return self.composite(name, layers, width)
+        return self._compose(self.sample, name, layers, width)
+
+    @staticmethod
+    def _compose(sample, name, layers, width):
+        merged = None
+        for index, low, high, color in layers:
+            raw = sample(name, index, width)
             value = np.clip((raw.astype(float) - low) / (high - low), 0, 1)
-            layer = value[..., None] * ImageColor.getrgb(options['colors'][index])
+            layer = value[..., None] * ImageColor.getrgb(color)
             if merged is None:
                 merged = layer
             else:
                 merged += layer
         return Image.fromarray(np.rint(merged).clip(0, 255).astype('uint8'))
 
-    def render(self, result, options, page, focus, channel, group):
+    def render(self, result, options, page, focus, channel, group, *, draft=False):
         if page >= 3:
             args = dict(options)
             args['width'] = args.pop('panel_width')
@@ -89,7 +99,7 @@ class Browser:
         labels = list(result.ranges)
         groups = result.measurements.set_index('image').group.to_dict()
         if page == 0:
-            image = self.tile(result, options, focus, range(len(labels)), 840)
+            image = self.tile(result, options, focus, range(len(labels)), 320 if draft else 840)
             return image, []
         if page == 2 and group is not None:
             names = [n for n in names if groups[n] == group]
@@ -110,7 +120,7 @@ class Browser:
             picked = page == 2 and name in result.selected
             draw.rectangle(box, fill='#106b70' if picked else 'white')
             tile = self.tile(result, options, name,
-                             [channel] if page == 1 else range(len(labels)), 320)
+                             [channel] if page == 1 else range(len(labels)), 112 if draft else 320)
             scale = min((width-8)/tile.width, (height-4)/tile.height)
             tile = tile.resize((max(1,round(tile.width*scale)), max(1,round(tile.height*scale))),
                                Image.Resampling.BILINEAR)

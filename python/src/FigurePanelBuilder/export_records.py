@@ -3,7 +3,6 @@ from pathlib import Path
 import re
 
 import numpy as np
-import pandas as pd
 
 from . import _rank_subjects, _rank_fields
 from .layout import format_length
@@ -55,6 +54,7 @@ def methods_header(result, layout, calibration, choices):
 
 
 def subject_records(result):
+    import pandas as pd
     """Report suggestions at the same unit as the chooser."""
     settings = result.settings
     rows, ranks = [], {}
@@ -99,6 +99,7 @@ def source_path(source, name):
 
 
 def write_records(support, destination, result, panels, calibration, sources, source):
+    import pandas as pd
     settings = result.settings
     quick = settings.get("quick_grid")
     manual = settings.get("unguided")

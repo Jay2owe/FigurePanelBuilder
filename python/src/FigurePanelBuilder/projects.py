@@ -42,6 +42,8 @@ def save_project_file(path,state):
     if state["statistic"] and "file" in state["statistic"]:
         state["statistic"]["sha256"] = digest(Path(state["statistic"]["file"]))
     if path.name.lower().endswith(".fpb.xml"):
+        if any(name.startswith("label:") for name in state["options"].get("free_positions",{})):
+            raise ValueError("Save a Python project (.fpb.json) to keep individual label positions.")
         from .fiji_project import fiji_bytes
         data = fiji_bytes(path,state)
     else:

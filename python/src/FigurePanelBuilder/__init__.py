@@ -6,11 +6,15 @@ from collections.abc import Mapping
 import hashlib
 import math
 import numpy as np
-import pandas as pd
-import tifffile
+from typing import TYPE_CHECKING
 
-__version__ = "0.5.0"
-__all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch"]
+if TYPE_CHECKING:
+    import pandas as pd
+
+__version__ = "0.5.1rc1"
+__all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch", "replay"]
+
+from .replay import replay
 
 
 def demo(seed=42):
@@ -30,7 +34,8 @@ def demo(seed=42):
     return images
 
 
-def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None, palettes=None, colour_copies=None):
+def _read(source, axes, recursive=False, calibration=None, desktop=False, frames=None, source_names=None, palettes=None, colour_copies=None,
+          checkpoint=None, overview=None):
     if isinstance(source, Mapping):
         if not source:
             raise ValueError("No images supplied")
@@ -50,14 +55,14 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
         paths = [p for p in paths if p.relative_to(root).as_posix() in wanted]
     if not paths:
         raise ValueError("No supported images found" if desktop else "No TIFF images found")
-    for path in paths:
+    def read(path, calibration, frames, palettes, colour_copies):
         base = path.relative_to(root).as_posix() if recursive and root.is_dir() else path.name
         if path.suffix.lower() in RASTER:
             array = raster(path,desktop=desktop)
             if array.ndim==3:
                 colour_copies.add(base)
             yield base,array,"CYX" if array.ndim==3 else (axes or "YX")
-            continue
+            return
         if path.suffix.lower() in MICROSCOPE:
             from ._bioformats import read_series
             for i,count,array,info in read_series(path):
@@ -69,7 +74,8 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
                 if calibration is not None and info["pixel"]:
                     calibration[name] = info["pixel"]
                 yield name,array,axes or "ZCYX"
-            continue
+            return
+        import tifffile
         with tifffile.TiffFile(path) as tif:
             from .calibration import pixel_pair
             if palettes is not None:
@@ -85,7 +91,15 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
                 if calibration is not None and pair:
                     calibration[name] = pair
                 order = axes or series.axes
-                array = series.asarray()
+                if overview and path==paths[0] and index==0 and len(series.levels)>1 and "S" not in order and "T" not in order:
+                    from math import prod
+                    levels = [s for s in series.levels[1:] if s.axes==series.axes and
+                              prod(s.shape)*s.dtype.itemsize <= 16*1024**2]
+                    if levels:
+                        level = min(levels,key=lambda s:abs(max(s.shape)-512))
+                        overview(name,level.asarray(maxworkers=1),order)
+                checkpoint()
+                array = series.asarray(maxworkers=1) if parallel else series.asarray()
                 if desktop and "S" in series.axes and series.shape[series.axes.index("S")] in (3,4):
                     if "C" in series.axes:
                         raise ValueError(f"{name} has both colour samples and channel planes. Choose the original channel images.")
@@ -99,6 +113,29 @@ def _read(source, axes, recursive=False, calibration=None, desktop=False, frames
                     array = array.take(0,axis=axis)
                     order = order.replace("T","")
                 yield name, array, order
+
+
+
+    checkpoint = checkpoint or (lambda: None)
+    parallel = desktop and len(paths)>1 and all(p.suffix.lower() in TIFF for p in paths)
+    if parallel:
+        from .sources import ordered_tiffs
+
+        def isolated(path):
+            # Update shared metadata in the consumer thread, never in workers.
+            info = ({}, {}, {} if palettes is not None else None, set())
+            for item in read(path,*info):
+                yield item,info
+
+        for item,info in ordered_tiffs(paths, isolated, checkpoint):
+            for output,part in zip((calibration,frames,palettes,colour_copies),info):
+                if output is not None:
+                    output.update(part)
+            yield item
+    else:
+        for path in paths:
+            checkpoint()
+            yield from read(path,calibration,frames,palettes,colour_copies)
 
 
 def _project(a, axes, projection):
@@ -121,6 +158,7 @@ def _project(a, axes, projection):
 
 
 def _metadata(names, metadata):
+    import pandas as pd
     if metadata is None:
         return pd.DataFrame([
             dict(image=n, group=n.split("_")[0] if "_" in n else "All",
@@ -186,7 +224,7 @@ def _select(data, selection):
 @dataclass
 class PanelResult:
     """Projected planes, measurements and rendering settings for a single cohort."""
-    measurements: pd.DataFrame
+    measurements: "pd.DataFrame"
     ranges: dict
     selected: list
     settings: dict
@@ -224,7 +262,7 @@ def analyze(source, *, axes=None, channels=None, metadata=None, projection="max"
 
 def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max",
              percentiles=(0.1, 99.9), ranges=None, selection="all", brightest_percent=1,
-             progress=None, recursive=False, desktop=False, source_names=None):
+             progress=None, recursive=False, desktop=False, source_names=None, checkpoint=None, overview=None):
     if projection not in ("max", "mean", "sum", "first"):
         raise ValueError("projection must be max, mean, sum or first")
     low, high = percentiles
@@ -234,6 +272,7 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     counts = {}
     excluded = set()
     if metadata is not None:
+        import pandas as pd
         from .metadata_csv import import_columns, use_image
         metadata = import_columns(metadata.copy() if isinstance(metadata,pd.DataFrame)
                                   else pd.read_csv(metadata,dtype=str,keep_default_na=False))
@@ -246,7 +285,7 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
     labels = None
     calibration, frames, palettes = {}, {}, {}
     colour_copies = set()
-    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None, colour_copies):
+    for name, a, order in _read(source, axes, recursive, calibration, desktop, frames, source_names, palettes if desktop else None, colour_copies, checkpoint, overview):
         if source_names is not None and name not in source_names and name.partition("#series=")[0] not in source_names:
             continue
         if name in excluded:
@@ -296,6 +335,7 @@ def _analyze(source, *, axes=None, channels=None, metadata=None, projection="max
         raise ValueError("Include at least one image in the metadata table.")
     if not images:
         raise ValueError("The saved image series could not be found.")
+    import pandas as pd
     data = pd.DataFrame(records).merge(_metadata(list(images), metadata), on="image",
                                        how="left", validate="many_to_one")
     selected = _select(data, selection)
@@ -367,5 +407,11 @@ def launch(source=None):
     In an existing Qt session the window is returned immediately. Otherwise
     this runs the application event loop until the window closes.
     """
+    # All desktop sessions measure a dataset (the practice set if none was
+    # supplied). Overlap table imports with Qt, leaving API imports lightweight.
+    import sys
+    if "pandas" not in sys.modules:
+        from threading import Thread
+        Thread(target=__import__, args=("pandas",), name="panel-tables").start()
     from .desktop import launch as start
     return start(source)

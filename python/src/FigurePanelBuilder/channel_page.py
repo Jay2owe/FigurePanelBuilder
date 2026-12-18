@@ -130,6 +130,7 @@ class ChannelPage:
             slider.setRange(0,1000)
             slider.setAccessibleName(text+" display limit")
             slider.valueChanged.connect(partial(self.adjust_limit,col))
+            slider.sliderReleased.connect(self.finish_drag)
             self.sliders.append(slider)
             value=W.QLineEdit()
             value.setAccessibleName(text+" display value")
@@ -211,6 +212,68 @@ class ChannelPage:
             self.stat_file.setText(path)
         except (OSError, csv.Error, UnicodeError) as e:
             self.error(e)
+
+    def edit_loading_channels(self):
+        """Collect names and colours without touching the analysis in progress."""
+        from .desktop import button
+        dialog = getattr(self,"early_dialog",None)
+        if dialog is not None:
+            dialog.show()
+            dialog.raise_()
+            return
+        dialog = self.early_dialog = W.QDialog(self)
+        dialog.setWindowTitle("Set up channels")
+        box = W.QVBoxLayout(dialog)
+        box.addWidget(W.QLabel("Edit channel names and colours while the remaining images load."))
+        table = W.QTableWidget(self.early_count,3)
+        self.early_table = table
+        table.setHorizontalHeaderLabels(["Channel", "Name", "Colour"])
+        table.horizontalHeader().setSectionResizeMode(W.QHeaderView.Stretch)
+        table.verticalHeader().hide()
+        dialog.resize(500,min(580,165+45*self.early_count))
+        box.addWidget(table)
+        for i in range(self.early_count):
+            table.setCellWidget(i,0,W.QLabel(f"  C{i+1}"))
+            field = W.QLineEdit()
+            field.setPlaceholderText("Keep original")
+            table.setCellWidget(i,1,field)
+            swatch = W.QPushButton("Keep original")
+            swatch.clicked.connect(partial(self.early_color,swatch))
+            table.setCellWidget(i,2,swatch)
+        self.early_warning = W.QLabel()
+        box.addWidget(self.early_warning)
+        box.addWidget(button("Apply",self.stage_channels))
+        dialog.show()
+
+    def early_color(self,swatch):
+        from PySide6.QtGui import QColor
+        color = W.QColorDialog.getColor(QColor(swatch.property("rgb") or "#ffffff"), self.early_dialog)
+        if color.isValid():
+            swatch.setProperty("rgb",color.name())
+            swatch.setStyleSheet(f"background:{color.name()}")
+            swatch.setText("")
+
+    def stage_channels(self):
+        edits = [(self.early_table.cellWidget(i,1).text().strip(),
+                  self.early_table.cellWidget(i,2).property("rgb")) for i in range(self.early_count)]
+        names = [name.casefold() for name,_ in edits if name]
+        if len(set(names)) != len(names) or "merge" in names:
+            self.early_warning.setText("Give each channel a unique name. Merge is reserved.")
+            return
+        self.early_edits = edits
+        self.early_dialog.hide()
+        if not self.load_failed and self.base is not None:
+            self.apply_early_channels()
+            self.changed()
+
+    def apply_early_channels(self):
+        for index,(name,color) in enumerate(self.early_edits):
+            if name:
+                self.channels.item(index,0).setText(name)
+                self.channels.cellWidget(index,0).setText(name)
+            if color:
+                self.color(index,color)
+        self.early_edits = []
 
     def init_channels(self, saved=None):
         from .desktop import cell, button, combo

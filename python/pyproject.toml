@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "FigurePanelBuilder"
-version = "0.5.0"
+version = "0.5.1rc1"
 description = "Build microscopy figure panels with shared contrast, reproducible section selection and measurement tables."
 readme = "README.md"
 license = "BSD-3-Clause"

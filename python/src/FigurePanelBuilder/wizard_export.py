@@ -6,9 +6,7 @@ import re
 from tempfile import TemporaryDirectory
 
 import numpy as np
-import pandas as pd
 from PIL import ImageColor
-import tifffile
 
 from .layout import compose, color_planes
 
@@ -38,6 +36,7 @@ def quantification(result):
 
 
 def save_records(root, result, records, chart, layout, destination, calibration, sources, source, choices):
+    import pandas as pd
     from .export_records import write_records, methods_header
     dpi = layout["dpi"]
     support = root/"Supporting files"
@@ -163,6 +162,8 @@ def project_names(metadata, channels):
 
 
 def project_images(root, result, options, choices, calibration, checkpoint, advance, metadata_rows):
+    import tifffile
+    import pandas as pd
     folder = root/"All project images"
     folder.mkdir()
     colors = [ImageColor.getrgb(c) for c in options["colors"]]
@@ -224,6 +225,7 @@ def flash_folders(root,result):
 
 
 def export_bundle(path, result, options, choices, calibration, chart, cancel, progress, sources, source, *, project=None, metadata_rows=None):
+    import tifffile
     path = Path(path)
     if path.exists() or path.is_symlink():
         raise FileExistsError(f"Choose a new output directory: {path}")
