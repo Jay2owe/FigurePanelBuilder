@@ -3,7 +3,7 @@
 
 ## Overview
 
-For the graphical workflow, see [FigurePanelBuilder desktop](Desktop.md). The desktop samples images for quick inspection. The Python renderer and exports use the full projected images. To launch from a script or notebook, use the following.
+For the graphical workflow, see [FigurePanelBuilder desktop](Desktop.md). The desktop samples images for quick inspection. The Python renderer and exports use the full projected images. Use the desktop to reopen a Fiji project and check individual scale bars. For a scripted figure, pass measured pixel sizes and a scale bar length to `render` or `export`. To launch the editor from a script or notebook, use the following.
 
 ```python
 import FigurePanelBuilder as fpb

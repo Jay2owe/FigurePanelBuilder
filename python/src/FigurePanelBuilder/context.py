@@ -7,7 +7,7 @@ Run `python -m FigurePanelBuilder` for the desktop wizard or use the Python call
 In Images assign group, subject and section. Use Inspect images to see a selected field. In Channels name and tint each channel. In Choose images compare sections, set shared contrast and click a thumbnail to pick a section. Quick grid skips selection and arranges every included image. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.
 For headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.
 Read a topic with `from FigurePanelBuilder import context` then `print(context.read("practice"))`.
-Open project accepts .fpb.json and .fpb.xml. Keep the original images and any guiding CSV. For microscope containers install FigurePanelBuilder[bioformats], install Java and set FIJI_HOME to the Fiji.app folder or BIOFORMATS_JAR to bioformats_package.jar."""),
+Open project opens .fpb.json or Fiji .fpb.xml in a separate window. Choose a group tab in Choose images to replace the section thumbnails. In Layout, use Calibration to check each selected image. Export lists panels where a scale bar or caption cannot fit or the pixel size is unknown. To require every bar, clear Omit scale bars in Calibration and save as a Python project. Keep the original images and any guiding CSV. For microscope containers install FigurePanelBuilder[bioformats], install Java and set FIJI_HOME to the Fiji.app folder or BIOFORMATS_JAR to bioformats_package.jar."""),
     "practice": ("Build a practice figure", """Use an empty working directory. Six synthetic images have two channels each.
 ```python
 import FigurePanelBuilder as fpb

@@ -2,7 +2,7 @@
   "schema_version": 1,
   "package": "FigurePanelBuilder",
   "distribution": "FigurePanelBuilder",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "reader": {
     "purpose": "read-only package usage orientation",
     "python": "from FigurePanelBuilder import context; context.read(format='json')",
@@ -12,10 +12,10 @@
   "topics": [
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "overview",
       "title": "Choose a workflow",
-      "content": "Install with `python -m pip install FigurePanelBuilder` (Python 3.10+).\nRun `python -m FigurePanelBuilder` for the desktop wizard or use the Python calls below without opening it.\nIn Images assign group, subject and section. Use Inspect images to see a selected field. In Channels name and tint each channel. In Choose images compare sections, set shared contrast and click a thumbnail to pick a section. Quick grid skips selection and arranges every included image. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.\nFor headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.\nRead a topic with `from FigurePanelBuilder import context` then `print(context.read(\"practice\"))`.\nOpen project accepts .fpb.json and .fpb.xml. Keep the original images and any guiding CSV. For microscope containers install FigurePanelBuilder[bioformats], install Java and set FIJI_HOME to the Fiji.app folder or BIOFORMATS_JAR to bioformats_package.jar.\n\n- practice - Build a practice figure\n- inputs - Read TIFF images and metadata\n- selection - Measure intensity and select sections\n- results - Read PanelResult and save measurements\n- render - Preview and export a panel grid\n- requests - Run a headless request\n- troubleshooting - Resolve input and output errors",
+      "content": "Install with `python -m pip install FigurePanelBuilder` (Python 3.10+).\nRun `python -m FigurePanelBuilder` for the desktop wizard or use the Python calls below without opening it.\nIn Images assign group, subject and section. Use Inspect images to see a selected field. In Channels name and tint each channel. In Choose images compare sections, set shared contrast and click a thumbnail to pick a section. Quick grid skips selection and arranges every included image. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.\nFor headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.\nRead a topic with `from FigurePanelBuilder import context` then `print(context.read(\"practice\"))`.\nOpen project opens .fpb.json or Fiji .fpb.xml in a separate window. Choose a group tab in Choose images to replace the section thumbnails. In Layout, use Calibration to check each selected image. Export lists panels where a scale bar or caption cannot fit or the pixel size is unknown. To require every bar, clear Omit scale bars in Calibration and save as a Python project. Keep the original images and any guiding CSV. For microscope containers install FigurePanelBuilder[bioformats], install Java and set FIJI_HOME to the Fiji.app folder or BIOFORMATS_JAR to bioformats_package.jar.\n\n- practice - Build a practice figure\n- inputs - Read TIFF images and metadata\n- selection - Measure intensity and select sections\n- results - Read PanelResult and save measurements\n- render - Preview and export a panel grid\n- requests - Run a headless request\n- troubleshooting - Resolve input and output errors",
       "prerequisites": [],
       "related": [
         "practice",
@@ -29,7 +29,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "practice",
       "title": "Build a practice figure",
       "content": "Use an empty working directory. Six synthetic images have two channels each.\n```python\nimport FigurePanelBuilder as fpb\nresult = fpb.run_pipeline(fpb.demo(), output=\"practice\", channels=[\"Nuclei\", \"Signal\"],\n                          selection=\"representative\")\nassert len(result.selected) == 2\nassert len(result.measurements) == 12\nprint(result.selected, result.ranges)\n```\nOpen `practice/figure.png`. Expect one row per group and columns for both channels and the merge.\nThe table retains all 12 measurements. Replace `fpb.demo()` with a TIFF or folder path and\nuse a fresh output name. Set channel names to match the real input. Supply actual calibration for scale bars.",
@@ -42,7 +42,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "inputs",
       "title": "Read TIFF images and metadata",
       "content": "Pass a single-series TIFF, a folder of TIFFs (one level, sorted), or a Python dictionary of image names to finite numeric arrays.\nArray axes default to YX, CYX or ZCYX for two, three or four dimensions. C is channel, Z is depth and YX is the image plane.\nFor TIFFs the reader uses the series axes. Set axes explicitly if needed. IYX and QYX are treated as depth stacks.\nSelect one time point first. Keep the same channel count and order across images.\nUse a CSV or DataFrame with image, group and subject columns, exactly one row per image, including file extensions.\nWithout metadata, the prefix before the first underscore defines the group (otherwise All) and the filename stem identifies the subject.",
@@ -53,7 +53,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "selection",
       "title": "Measure intensity and select sections",
       "content": "Use `fpb.analyze(source)` for measurements without rendering. Projection choices are max (default), mean or sum across depth.\nThe mean of the brightest 1% of projected pixels per channel drives ranking. Set brightest_percent to change that fraction.\nSelection defaults to all images. With selection=\"representative\", the program averages section scores by subject and channel within each group.\nIt minimises summed absolute distances from group channel means, normalised by each channel's subject range (one for a constant channel).\nIt then chooses the closest section to that subject using the same scaling. Each subject has equal weight.\nFor manual choices pass a mapping from every group to one of its image names. For example:\n```python\nimport FigurePanelBuilder as fpb\nresult = fpb.analyze(fpb.demo(), selection={\"Control\": \"Control_S1\", \"Treated\": \"Treated_S2\"})\nprint(result.selected)\n```",
@@ -66,7 +66,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "results",
       "title": "Read PanelResult and save measurements",
       "content": "```python\nimport FigurePanelBuilder as fpb\nresult = fpb.analyze(fpb.demo(), selection=\"representative\")\ntable = result.to_dataframe()\nprint(table.loc[table.selected, [\"image\", \"channel\", \"mean\", \"brightest_mean\"]])\nprint(result.images[result.selected[0]].shape)\ncsv_text = result.to_csv()\n```\nmeasurements is the full DataFrame, one row per image/channel. to_dataframe() returns a copy.\nimage, group and subject identify the sample. mean and brightest_mean use unscaled projected pixel values.\naxes, shape, dtype and pixel_sha256 describe the input. low and high are shared display limits. selected marks chosen images.\nresult.selected lists names in figure order. result.images maps every name to a projected channel-height-width array.\nresult.ranges maps channel labels to low/high pairs. result.settings records version, projection, percentiles, brightest_percent,\nselection, axes, channels and ranges. Use result.to_csv(\"values.csv\") to write all rows to a fresh filename.\nIn direct Python this can replace an existing file.",
@@ -77,7 +77,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "render",
       "title": "Preview and export a panel grid",
       "content": "```python\nimport FigurePanelBuilder as fpb\nresult = fpb.analyze(fpb.demo(), channels=[\"A\", \"B\"])\npreview = result.render(merge=False)\nprint(preview.size)\nresult.export(\"grid\", merge=False)\n```\nrender returns a Pillow RGB image. export creates a new folder. quick_grid(source, output) includes every image.\nrun_pipeline(source, output) combines analysis and export. Omitting output skips file creation.\nThe default limits use pooled 0.1 and 99.9 percentiles per channel before selection. Pass ranges={\"A\": [0, 800]} to fix A.\nPass colors as one RGB colour name or hex string per channel. merge adds a composite for multichannel images.\nrow_labels maps image names to labels. panel_width and gap set pixel dimensions. dpi sets print resolution.\nUse measured pixel_size_um and a matching scale_bar_um in micrometres. Never assume calibration.\nOutputs include figure.png, figure.svg, panels/ with RGB TIFFs, manifest.csv mapping panel positions to files,\nmeasurements.csv for the full cohort and settings.json with selection and rendering settings.",
@@ -88,7 +88,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "requests",
       "title": "Run a headless request",
       "content": "Use `python -m FigurePanelBuilder.agent_cli describe export` for required inputs and live defaults.\nSave this JSON as request.json in an empty working directory.\n```json\n{\"action\":\"export\",\"params\":{\"source\":\":demo:\",\"output\":\"example\",\"selection\":\"representative\"},\"reasons\":{\"selection\":\"practice recipe\"}}\n```\n```bash\npython -m FigurePanelBuilder.agent_cli script @request.json\npython -m FigurePanelBuilder.agent_cli run @request.json\n```\nExpect ok=true, two selected images, 12 rows and a preview at example/figure.png.\nscript validates the request without loading images or writing. run and submit execute once.\nUse --root to set an existing working directory. Requests accept inline JSON, @file or - for standard input.\nUse inspect with a TIFF path to read measurements, or inspect alone for the demo.\ndemo lists synthetic image shapes. analyze and measurements return rows. csv returns text or writes a .csv output.\npreview writes a .png. export and quick_grid require new folders. For these actions source is a relative path or :demo:.\nmetadata accepts a CSV path or a list of row objects. Include reasons for overrides. Results include a receipt and equivalent_script.\nOnly pass top-level replace=true after explicit approval for a specific existing PNG or CSV. Replaying that script replaces the file again.",
@@ -99,7 +99,7 @@
     },
     {
       "ok": true,
-      "version": "0.4.0",
+      "version": "0.5.0",
       "topic": "troubleshooting",
       "title": "Resolve input and output errors",
       "content": "No TIFF images found: point source directly at the folder containing .tif or .tiff files.\nUnsupported axes: check the actual dimension order and supply axes, for example ZYX for a depth stack. Extract one time point first.\nMetadata must contain every image exactly once: compare the image column to the complete filenames, remove duplicates and include unselected images.\nSupply one image for every group: match manual selection keys to group names and values to filenames in each group.\nChoose a new output directory: retain the existing export and change output to an unused path.\nScale label does not fit: increase panel_width and verify the bar fits the calibrated field.\nA successful run has the expected number of selected names and a measurement row for each image and channel.",

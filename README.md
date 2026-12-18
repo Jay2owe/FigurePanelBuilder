@@ -1,6 +1,6 @@
 # Figure Panel Builder
 
-**[Python guide](docs/Python.md)** · [FigurePanelBuilder on PyPI](https://pypi.org/project/FigurePanelBuilder/) · [Fiji guide](docs/FIJI.md)
+[Desktop guide](docs/Desktop.md) · **[Python guide](docs/Python.md)** · [FigurePanelBuilder on PyPI](https://pypi.org/project/FigurePanelBuilder/) · [Fiji guide](docs/FIJI.md)
 
 Install with `python -m pip install FigurePanelBuilder`. Run this in Python to try the native package without Fiji.
 

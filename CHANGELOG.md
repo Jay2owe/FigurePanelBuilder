@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.5.0
+
+The desktop editor now changes the workspace at each of the five steps. Compare sections by group with shared contrast, pick images, rotate panels and edit labels on the figure. Open Fiji projects or save a Python project to resume in a separate window. Export lists missing scale bars by image and keeps calibration on channel stacks. The desktop guide walks through the practice images.
+
 ## Python 0.4.0
 
 Select a field to inspect it, compare a channel across fields with shared contrast sliders, and click thumbnails to choose the rows to export. The layout highlights the active row. The editor caches reduced previews and shows a first field during loading. Exports use the original projected pixels.
