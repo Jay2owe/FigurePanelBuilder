@@ -305,6 +305,11 @@ def test_layout_pointer_zoom_and_scale_menu(app):
         w.show_bar.setChecked(True)
         ready(w)
         capture(w,3)
+        # Screen size and screenshot output must not determine which layout we test.
+        w.resize(895,615)
+        app.processEvents()
+        assert w.preview.width() > .50*w.width()
+        w.resize(1240,790)
         app.processEvents()
         view=w.preview
         pixmap=view.scene().items()[0].pixmap()
