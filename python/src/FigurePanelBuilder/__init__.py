@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     import pandas as pd
 
-__version__ = "0.5.1rc1"
+__version__ = "0.5.1"
 __all__ = ["analyze", "run_pipeline", "quick_grid", "demo", "PanelResult", "launch", "replay"]
 
 from .replay import replay

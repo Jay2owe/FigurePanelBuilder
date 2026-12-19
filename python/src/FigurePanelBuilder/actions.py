@@ -20,6 +20,7 @@ class ActionSpec:
 
 
 ACTION_REGISTRY = {
+    "replay": ActionSpec(fpb.replay, "read", ("replay",)),
     "demo": ActionSpec(fpb.demo, "read", ("demo",)),
     "analyze": ActionSpec(fpb.analyze, "read", ("analyze",)),
     "measurements": ActionSpec(fpb.PanelResult.to_dataframe, "read", ("PanelResult.to_dataframe",)),
@@ -58,6 +59,8 @@ def discover():
 
 
 def _schema(name):
+    if name == 'replay':
+        return {}
     spec = ACTION_REGISTRY[name]
     funcs = [spec.fn]
     if name == "quick_grid":
@@ -78,6 +81,8 @@ def describe(name):
         return dict(ok=False, error="Unknown action. Use discover.")
     spec = ACTION_REGISTRY[name]
     required = [] if name == "demo" else ["source"]
+    if name == "replay":
+        required.append("state")
     if spec.effect == "write":
         required.append("output")
     return serialize(dict(ok=True, action=name, required=required, defaults=_schema(name),
@@ -125,6 +130,20 @@ def _prepare(request, root):
     source = params.pop("source", None)
     if name != "demo" and source != ":demo:":
         source = _path(root, source)
+    if name == "replay":
+        state = params["state"]
+        if not isinstance(state,dict) or "fiji" in state or "display_settings" not in state:
+            raise ValueError("Supply settings from View Python code.")
+        kind = "demo" if source == ":demo:" else "files"
+        if state.get("source_type") != kind:
+            raise ValueError("Replay requires the original files or demo source.")
+        if kind == "files" and _path(root,state.get("source")) != source:
+            raise ValueError("Choose the source recorded in settings.")
+        state = dict(state,source="" if kind=="demo" else str(source))
+        stat = state.get("statistic")
+        if isinstance(stat,dict) and "file" in stat:
+            state["statistic"] = dict(stat,file=str(_path(root,stat["file"])))
+        params["state"] = state
     output = _path(root, params.pop("output")) if "output" in params else None
     replace = request.get("replace", False)
     if type(replace) is not bool or replace and not (output and spec.suffix):
@@ -185,14 +204,16 @@ def _execute(name, spec, source, output, params, receipt):
         return dict(images={k: list(v.shape) for k, v in spec.fn(**params).items()})
     if source == ":demo:":
         source = fpb.demo()
-    if spec.fn in (fpb.run_pipeline, fpb.quick_grid):
+    if name == "replay":
+        result = spec.fn(params["state"])
+    elif spec.fn in (fpb.run_pipeline, fpb.quick_grid):
         result = spec.fn(source, output, **params)
     else:
         analysis = {k: params.pop(k) for k in list(params) if k in _schema("analyze")}
         result = fpb.analyze(source, **analysis)
     data = dict(selected=result.selected, ranges=result.ranges, settings=result.settings,
                 rows=len(result.measurements))
-    if name == "analyze":
+    if name in ("analyze","replay"):
         data["measurements"] = result.measurements
     elif name == "measurements":
         data["measurements"] = spec.fn(result)

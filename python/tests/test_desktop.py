@@ -3129,6 +3129,13 @@ def test_layout_drag_history_recovery_replay(app,tmp_path,monkeypatch):
         code = other.code_dialog.findChild(QPlainTextEdit).toPlainText()
         context = {}
         exec(code,context)
+        from FigurePanelBuilder import actions
+        request = dict(action="replay",params=dict(source=str(source),state=context["settings"]))
+        response = actions.dispatch(request,root=tmp_path)
+        assert response["ok"],response
+        assert list(response["result"]["selected"])==list(w.result.selected)
+        request["params"]["state"]=dict(context["settings"],source=str(tmp_path.parent))
+        assert not actions.dispatch(request,root=tmp_path)["ok"]
         pd.testing.assert_frame_equal(context["table"],w.result.measurements)
         assert context["figure"].tobytes()==expected
         tifffile.imwrite(next(source.glob("*.tif")),np.zeros((2,30,30),dtype="uint16"),metadata={"axes":"CYX"})

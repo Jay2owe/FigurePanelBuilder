@@ -4,6 +4,7 @@ from . import __version__
 _GUIDE = {
     "overview": ("Choose a workflow", """Install with `python -m pip install FigurePanelBuilder` (Python 3.10+).
 Run `python -m FigurePanelBuilder` for the desktop wizard or use the Python calls below without opening it.
+For a reviewed layout use Edit → View Python code. The replay action reads the generated settings dictionary as state and requires the same source under the request root or :demo:. For an array collection use fpb.replay(settings, images=images) in Python.
 In Images assign group, subject and section. Use Inspect images to see a selected field. In Channels name and tint each channel. In Choose images compare sections, set shared contrast and click a thumbnail to pick a section. Quick grid skips selection and arranges every included image. Layout highlights a row for editing. Export shows the final arrangement. Screen previews are sampled. Measurements and exports use the full projected images.
 For headless requests start with `python -m FigurePanelBuilder.agent_cli discover`.
 Read a topic with `from FigurePanelBuilder import context` then `print(context.read("practice"))`.

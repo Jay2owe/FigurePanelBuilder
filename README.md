@@ -1,5 +1,7 @@
 # Figure Panel Builder
 
+The Python editor supports larger previews, draggable rows and labels, undo and recovery. [Reproduce the reviewed figure in Python](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Python.md#reproduce-reviewed-picks-and-layout).
+
 [Desktop guide](docs/Desktop.md) · **[Python guide](docs/Python.md)** · [FigurePanelBuilder on PyPI](https://pypi.org/project/FigurePanelBuilder/) · [Fiji guide](docs/FIJI.md)
 
 Install with `python -m pip install FigurePanelBuilder`. Run this in Python to try the native package without Fiji.

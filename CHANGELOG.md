@@ -1,5 +1,9 @@
 # Changelog
 
+## Python 0.5.1
+
+Inspect larger images without changing the chosen sections, set up channels during loading and stop a projection. Drag labels and rows, undo edits, recover interrupted work and copy Python code for the reviewed figure.
+
 ## Python 0.5.0
 
 The desktop editor now changes the workspace at each of the five steps. Compare sections by group with shared contrast, pick images, rotate panels and edit labels on the figure. Open Fiji projects or save a Python project to resume in a separate window. Export lists missing scale bars by image and keeps calibration on channel stacks. The desktop guide walks through the practice images.

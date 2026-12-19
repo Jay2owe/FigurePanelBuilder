@@ -1,5 +1,7 @@
 # FigurePanelBuilder for Python
 
+The Python editor supports larger previews, draggable rows and labels, undo and recovery. [Reproduce the reviewed figure in Python](https://github.com/Jay2owe/FigurePanelBuilder/blob/main/docs/Python.md#reproduce-reviewed-picks-and-layout).
+
 Make microscopy panels from TIFF files or NumPy arrays. Lock contrast across images, choose one section per group or keep all images, and export a labelled PNG, an SVG with editable labels, RGB TIFF panels and measurement tables. Runs without Java or Fiji.
 
 Requires Python 3.10 or newer.
